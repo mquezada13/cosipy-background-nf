@@ -28,8 +28,9 @@ from cosipy.background_estimation.ml.NFBackground import BackgroundDensityApprox
 from cosipy.background_estimation.ml.NFBackgroundModels import ConstantBackgroundRate    # Pascal's NFBackgroundModels.py (version 3)
 from cosipy.background_estimation.free_norm_threeml_binned_bkg import FreeNormBinnedBackground   # cosipy's free_norm_threeml_binned_bkg.py
 
-from .quadrature import (as_breaks, binned_gl_nodes, node_to_bin_matrix,
-                         ring_from_pole, healpix_subpixel_nodes, polar_pixel_nodes)
+from .quadrature import (as_breaks, binned_gl_nodes, node_to_bin_matrix, compton_em_breaks,
+                         compton_phi_gl_nodes, ring_from_pole, healpix_subpixel_nodes, polar_pixel_nodes,
+                         equator_pixel_nodes)
 from .galactic import galactic_conversion_matrix
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,14 @@ class NFBinnedTemplate:
         near_pole_subpixel_level. pole_colat_deg acts inside the polar pixels
         (on sub-pixels). At NSIDE 16, polar_rings = 1 and near_pole_rings = 3
         are the pixels with centre within 4 and 10 deg of a pole.
+    equator_psi_cuts_deg : array_like of float, optional
+        Pixels of the equator ring (centre at psi = 90 deg) get sky nodes on a
+        grid cut at psi = 90 deg and at 90 +- each value [deg]
+        (``quadrature.equator_pixel_nodes``) instead of HEALPix sub-pixels: the
+        density has a narrow peak at psi = 90 deg (notebook 12, Sections 2.2-2.4).
+        [] = cut at 90 deg only; None (default) = off.
+    equator_points : int, default 4
+        Gauss-Legendre nodes per psi piece and per chi range of those pixels.
 
     Attributes
     ----------
@@ -86,7 +95,9 @@ class NFBinnedTemplate:
                  pole_colat_deg: float = 1.0,
                  pole_subpixel_level: int = 7,
                  near_pole_rings: int = 3,
-                 near_pole_subpixel_level: int = 3) -> None:
+                 near_pole_subpixel_level: int = 3,
+                 equator_psi_cuts_deg: ArrayLike | None = None,
+                 equator_points: int = 4) -> None:
 
         self.model_path = model_path
         self.batch_size = _check_int(batch_size, "batch_size")
@@ -105,6 +116,10 @@ class NFBinnedTemplate:
         self.near_pole_rings = _check_int(near_pole_rings, "near_pole_rings", minimum=0)
         self.near_pole_subpixel_level = _check_int(near_pole_subpixel_level, "near_pole_subpixel_level",
                                                    minimum=0)
+
+        # Equator ring: grid cut at psi = 90 deg instead of HEALPix sub-pixels (None = off)
+        self.equator_psi_cuts_deg = _check_equator_cuts(equator_psi_cuts_deg)
+        self.equator_points = _check_int(equator_points, "equator_points")
 
         self._load_model(model_path)
 
@@ -148,7 +163,9 @@ class NFBinnedTemplate:
                      n_em_per_bin: int,
                      n_phi_per_bin: int,
                      em_breaks_kev: ArrayLike | None,
-                     phi_breaks_deg: ArrayLike | None) -> None:
+                     phi_breaks_deg: ArrayLike | None,
+                     phi_e1_breaks_kev: ArrayLike | None = None,
+                     phi_e2_breaks_kev: ArrayLike | None = None) -> None:
         """
         Build the Em and Phi nodes for this binning; reset results if it changed.
 
@@ -162,6 +179,8 @@ class NFBinnedTemplate:
         n_phi_per_bin = _check_int(n_phi_per_bin, "n_phi_per_bin")
         em_breaks_kev = as_breaks(em_breaks_kev)
         phi_breaks_deg = as_breaks(phi_breaks_deg)
+        phi_e1_breaks_kev = _check_compton_breaks(phi_e1_breaks_kev, "phi_e1_breaks_kev")
+        phi_e2_breaks_kev = _check_compton_breaks(phi_e2_breaks_kev, "phi_e2_breaks_kev")
 
         # Same binning and settings as the last call: reuse nodes and results
         settings = (tuple(em_edges_kev), 
@@ -172,10 +191,13 @@ class NFBinnedTemplate:
                     n_phi_per_bin, 
                     tuple(em_breaks_kev), 
                     tuple(phi_breaks_deg),
+                    tuple(phi_e1_breaks_kev), tuple(phi_e2_breaks_kev),         # Phi breaks on Compton curves
                     self.seam_delta_rad,                                        # chi = 0 strip
                     self.polar_rings, self.polar_subpixel_level,                # polar pixels
                     self.pole_colat_rad, self.pole_subpixel_level,              # ... and their refinement at the pole
-                    self.near_pole_rings, self.near_pole_subpixel_level)        # pixels near a pole
+                    self.near_pole_rings, self.near_pole_subpixel_level,        # pixels near a pole
+                    None if self.equator_psi_cuts_deg is None else tuple(self.equator_psi_cuts_deg),
+                    self.equator_points)                                        # equator ring
         if settings == self._settings:
             return
 
@@ -191,16 +213,10 @@ class NFBinnedTemplate:
         self.npix = hp.nside2npix(nside)
         self.n_em_bins, self.n_phi_bins = len(em_edges_kev) - 1, len(phi_edges_deg) - 1
 
-        # ... build the Em and Phi nodes (the same for every pixel) ...
-        self.em_nodes_kev, em_node_weights, em_bin_index = binned_gl_nodes(      # Em nodes, weights [keV],
-            em_edges_kev, n_em_per_bin, em_breaks_kev)                           # and bin of each node
-
-        self.phi_nodes_rad, phi_node_weights, phi_bin_index = binned_gl_nodes(   # same for Phi, in rad
-            np.deg2rad(phi_edges_deg), n_phi_per_bin, np.deg2rad(phi_breaks_deg))
-
-        # ... and the weights per bin: dEm and dphi of the integral (0 for nodes of other bins)
-        self._em_weights = node_to_bin_matrix(em_node_weights, em_bin_index, self.n_em_bins)       # dEm [keV], (Em bins, Em nodes)
-        self._phi_weights = node_to_bin_matrix(phi_node_weights, phi_bin_index, self.n_phi_bins)   # dphi [rad], (Phi bins, Phi nodes)
+        # ... build the Em and Phi nodes (the same for every pixel) and their weights per bin
+        self.em_nodes_kev, self._em_weights, self.phi_nodes_rad, self._phi_weights = _em_phi_nodes(
+            em_edges_kev, phi_edges_deg, n_em_per_bin, n_phi_per_bin, em_breaks_kev, phi_breaks_deg,
+            phi_e1_breaks_kev, phi_e2_breaks_kev)
 
         # Start over: nothing computed for this binning yet
         self.probability = np.full((self.n_em_bins, self.n_phi_bins, self.npix), np.nan)
@@ -254,14 +270,16 @@ class NFBinnedTemplate:
         np.ndarray (n_em_nodes, n_phi_nodes, n_sky)
             Density [keV^-1 rad^-1 sr^-1], float64.
         """
-        shape = (len(self.em_nodes_kev), len(self.phi_nodes_rad), len(psi))
+        shape = (len(self.em_nodes_kev), self._n_phi_nodes, len(psi))
 
         # chi = 0 seam: the flow's density is wrong in a thin strip there, so nodes are moved just outside it
         chi = np.clip(chi, self.seam_delta_rad, 2 * np.pi - self.seam_delta_rad)
 
         # Every Em node x every Phi node x every sky point
         em_grid = np.broadcast_to(self.em_nodes_kev[:, None, None], shape)     # Em varies along axis 0
-        phi_grid = np.broadcast_to(self.phi_nodes_rad[None, :, None], shape)   # Phi varies along axis 1
+        phi_nodes = self.phi_nodes_rad if self.phi_nodes_rad.ndim == 2 else self.phi_nodes_rad[None, :]
+        phi_grid = np.broadcast_to(phi_nodes[:, :, None], shape)               # Phi varies along axis 1 (and with Em
+                                                                               # if the breaks follow Compton curves)
         chi_grid = np.broadcast_to(chi[None, None, :], shape)                  # chi and psi vary together along
         psi_grid = np.broadcast_to(psi[None, None, :], shape)                  # axis 2: each sky point is one pair
 
@@ -304,20 +322,26 @@ class NFBinnedTemplate:
             nside: int, 
             pixels: np.ndarray, nest: bool,
             subpixel_level: int
-            ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+            ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """
-        Normal and polar pixels, each with its level (shared by ``compute`` and ``n_evaluations``).
+        Normal, polar and equator pixels, each with its level (shared by ``compute`` and ``n_evaluations``).
 
-        Polar pixels use refined sky nodes (``polar_pixel_nodes``), so they are
-        integrated separately.
+        Polar pixels use refined sky nodes (``polar_pixel_nodes``) and, if
+        ``equator_psi_cuts_deg`` is set, equator-ring pixels use
+        ``equator_pixel_nodes``, so they are integrated separately. The level of
+        an equator pixel is only bookkeeping (its nodes do not depend on it).
 
         Returns
         -------
-        normal, normal_levels, polar, polar_levels : np.ndarray of int
+        normal, normal_levels, polar, polar_levels, equator, equator_levels : np.ndarray of int
         """
         levels = self.subpixel_levels(nside, pixels, nest, subpixel_level)
-        polar = ring_from_pole(nside, pixels, nest) <= self.polar_rings     # polar pixels go to the polar routine
-        return pixels[~polar], levels[~polar], pixels[polar], levels[polar]
+        ring = ring_from_pole(nside, pixels, nest)
+        polar = ring <= self.polar_rings                                    # polar pixels go to the polar routine
+        equator = (ring == 2 * nside) & (self.equator_psi_cuts_deg is not None)   # equator ring, if the option is on
+        normal = ~polar & ~equator
+        return (pixels[normal], levels[normal], pixels[polar], levels[polar],
+                pixels[equator], levels[equator])
 
     # -----------------------------------------------------------------------
     # 4. The integral
@@ -332,6 +356,8 @@ class NFBinnedTemplate:
             n_phi_per_bin: int = 4,
             em_breaks_kev: ArrayLike | None = None,
             phi_breaks_deg: ArrayLike | None = None,
+            phi_e1_breaks_kev: ArrayLike | None = None,
+            phi_e2_breaks_kev: ArrayLike | None = None,
             points_per_chunk: int = 2_000_000,
             verbose: bool = False
             ) -> np.ndarray:
@@ -358,6 +384,14 @@ class NFBinnedTemplate:
             Em values [keV] where a bin is split into pieces, each with its own nodes; None = no split.
         phi_breaks_deg : array_like of float, optional
             Same for Phi [deg].
+        phi_e1_breaks_kev : array_like of float, optional
+            First-interaction energies E1 [keV]: at every Em node, Phi is also
+            split on the Compton curve of each E1 (edges of the density that
+            move with Em), and Em bins are split where a curve crosses a Phi bin
+            edge. None = off (fixed Phi nodes, as before).
+        phi_e2_breaks_kev : array_like of float, optional
+            Same with the energy E2 of the absorbed photon fixed instead of E1
+            (curves that rise with Em, e.g. E2 = 511 keV). None = off.
         points_per_chunk : int, default 2_000_000
             Density evaluations per chunk (bounds memory).
         verbose : bool, default False
@@ -370,34 +404,42 @@ class NFBinnedTemplate:
         """
         # 1. Prepare: Em and Phi nodes for this binning, and check the inputs
 
-        self._set_binning(axes, n_em_per_bin, n_phi_per_bin, em_breaks_kev, phi_breaks_deg)
+        self._set_binning(axes, n_em_per_bin, n_phi_per_bin, em_breaks_kev, phi_breaks_deg, phi_e1_breaks_kev,
+                          phi_e2_breaks_kev)
         assert self.probability is not None and self.subpixel_level_used is not None   # set by _set_binning
         pixels = self._check_pixels(pixels)
         subpixel_level = _check_int(subpixel_level, "subpixel_level", minimum=0)
         points_per_chunk = _check_int(points_per_chunk, "points_per_chunk")
 
-        # 2. Split the pixels: normal (and near-pole) or polar, each with its level
-        normal, normal_levels, polar, polar_levels = self._split_pixels(self.nside, pixels, self.nest,subpixel_level)
+        # 2. Split the pixels: normal (and near-pole), polar or equator, each with its level
+        normal, normal_levels, polar, polar_levels, equator, equator_levels = self._split_pixels(
+            self.nside, pixels, self.nest, subpixel_level)
 
-        n_em_phi_nodes = len(self.em_nodes_kev) * len(self.phi_nodes_rad)
+        n_em_phi_nodes = len(self.em_nodes_kev) * self._n_phi_nodes
+        n_equator_sky = self._n_equator_sky_nodes(self.nside)
 
-        # 3. Normal pixels: grouped by level, in chunks of about points_per_chunk evaluations
-        for level in np.unique(normal_levels):
-            group = normal[normal_levels == level]
-            points_per_pixel = n_em_phi_nodes * 4**int(level)                  # evaluations for one pixel
+        # 3. Normal pixels grouped by level, then equator pixels; in chunks of about points_per_chunk evaluations
+        groups = [(normal[normal_levels == level], level, False) for level in np.unique(normal_levels)]
+        if len(equator):
+            groups.append((equator, equator_levels, True))
+        for group, level, on_equator in groups:
+            n_sky = n_equator_sky if on_equator else 4**int(level)             # sky nodes per pixel
+            points_per_pixel = n_em_phi_nodes * n_sky                          # evaluations for one pixel
             pixels_per_chunk = max(1, points_per_chunk // points_per_pixel)    # pixels that fit in one chunk
             n_chunks = -(-len(group) // pixels_per_chunk)                      # ceiling division
 
             if verbose:
-                print(f"{len(group)} pixels, level {level}: {points_per_pixel * len(group):,} evaluations "
+                kind = "equator ring" if on_equator else f"level {level}"
+                print(f"{len(group)} pixels, {kind}: {points_per_pixel * len(group):,} evaluations "
                       f"in {n_chunks} chunks of up to {pixels_per_chunk} pixels")
             start_time = time.perf_counter()
 
             for i, start in enumerate(range(0, len(group), pixels_per_chunk)):
                 # Integrate one chunk and store it, so finished chunks survive an interruption
                 chunk = group[start:start + pixels_per_chunk]
-                self.probability[:, :, chunk] = self._integrate_pixels(chunk, int(level))
-                self.subpixel_level_used[chunk] = level
+                self.probability[:, :, chunk] = (self._integrate_pixels(chunk, 0, on_equator=True) if on_equator
+                                                 else self._integrate_pixels(chunk, int(level)))
+                self.subpixel_level_used[chunk] = (level[start:start + pixels_per_chunk] if on_equator else level)
 
                 if verbose:
                     elapsed = time.perf_counter() - start_time
@@ -422,21 +464,27 @@ class NFBinnedTemplate:
     def _integrate_pixels(
             self, 
             pixels: np.ndarray, 
-            level: int
+            level: int,
+            on_equator: bool = False
             ) -> np.ndarray:
         """
-        P_i of normal (non-polar) pixels at one sub-pixel level.
+        P_i of normal (non-polar) pixels at one sub-pixel level, or of equator-ring pixels.
 
         Returns
         -------
         np.ndarray (n_em_bins, n_phi_bins, n_pixels)
         """
-        # 1. Sky nodes: 4**level sub-pixel centres per pixel, weight = sub-pixel area [sr]
-        psi, chi, sky_weights = healpix_subpixel_nodes(self.nside, level, pixels, nest=self.nest)   # (n_pixels, 4**level)
+        # 1. Sky nodes: 4**level sub-pixel centres per pixel, weight = sub-pixel area [sr];
+        #    equator ring (option on): the grid cut at psi = 90 deg, weight = dz dchi [sr]
+        if on_equator:
+            psi, chi, sky_weights = equator_pixel_nodes(self.nside, pixels, self.nest, self.equator_psi_cuts_deg,
+                                                        self.equator_points)                  # (n_pixels, n_sky)
+        else:
+            psi, chi, sky_weights = healpix_subpixel_nodes(self.nside, level, pixels, nest=self.nest)   # (n_pixels, 4**level)
 
         # 2. NF density at every (Em node, Phi node, sky node)
         density = self._density_on_grid(psi.ravel(), chi.ravel())                  # all sky points as one list
-        density = density.reshape(len(self.em_nodes_kev), len(self.phi_nodes_rad), len(pixels), 4**level)                           # sky -> (pixel, sub-pixel)
+        density = density.reshape(len(self.em_nodes_kev), self._n_phi_nodes, len(pixels), psi.shape[1])                      # sky -> (pixel, sub-pixel)
 
         # 3. The integral: weighted sum over the nodes of each bin
         # P[a, b, c] = sum_e sum_p sum_s  dEm[a, e] * dphi[b, p] * density[e, p, c, s] * dOmega[c, s]
@@ -444,6 +492,9 @@ class NFBinnedTemplate:
         #   sum over e with _em_weights   (dEm)    -> integral over Em
         #   sum over p with _phi_weights  (dphi)   -> integral over Phi
         #   sum over s with sky_weights   (dOmega) -> integral over the pixel
+        if self._phi_weights.ndim == 3:                                 # Phi nodes depend on the Em node: dphi[b, e, p]
+            return np.einsum("ae,bep,epcs,cs->abc", self._em_weights, self._phi_weights,
+                             density, sky_weights, optimize=True)
         return np.einsum("ae,bp,epcs,cs->abc", self._em_weights, self._phi_weights,
                          density, sky_weights, optimize=True)
 
@@ -468,13 +519,14 @@ class NFBinnedTemplate:
                                                   max(level, self.pole_subpixel_level), self.pole_colat_rad)
 
         # 2.-3. Density and the integral as in _integrate_pixels, in pieces of about points_per_chunk evaluations
-        n_sky = max(1, points_per_chunk // (len(self.em_nodes_kev) * len(self.phi_nodes_rad)))   # sky nodes per piece
+        n_sky = max(1, points_per_chunk // (len(self.em_nodes_kev) * self._n_phi_nodes))   # sky nodes per piece
         total = np.zeros((self.n_em_bins, self.n_phi_bins))
         
         for a in range(0, len(sky_weights), n_sky):
             density = self._density_on_grid(psi[a:a + n_sky], chi[a:a + n_sky])   # (Em, Phi, sky)
             # Integral over Em (dEm), Phi (dphi) and this piece of the pixel (dOmega)
-            total += np.einsum("ae,bp,eps,s->ab", self._em_weights, self._phi_weights,
+            phi_subscript = "bep" if self._phi_weights.ndim == 3 else "bp"   # Phi nodes per Em node, or shared
+            total += np.einsum(f"ae,{phi_subscript},eps,s->ab", self._em_weights, self._phi_weights,
                                density, sky_weights[a:a + n_sky], optimize=True)
         return total, len(sky_weights)
 
@@ -495,6 +547,8 @@ class NFBinnedTemplate:
             n_phi_per_bin: int = 4,
             em_breaks_kev: ArrayLike | None = None,
             phi_breaks_deg: ArrayLike | None = None,
+            phi_e1_breaks_kev: ArrayLike | None = None,
+            phi_e2_breaks_kev: ArrayLike | None = None,
             scatt_nside: int = 32,
             points_per_chunk: int = 2_000_000
             ) -> Histogram:
@@ -508,7 +562,7 @@ class NFBinnedTemplate:
         Parameters
         ----------
         axes, pixels, subpixel_level, n_em_per_bin, n_phi_per_bin,
-        em_breaks_kev, phi_breaks_deg, points_per_chunk
+        em_breaks_kev, phi_breaks_deg, phi_e1_breaks_kev, phi_e2_breaks_kev, points_per_chunk
             As in ``compute``. ``pixels`` only for "local" (others are NaN).
         frame : str
             "local" (spacecraft frame) or "galactic".
@@ -528,7 +582,8 @@ class NFBinnedTemplate:
         history = _open_history(sc_history, tmin, tmax)
 
         # 1. Integrate the requested pixels not yet computed at their level
-        self._set_binning(axes, n_em_per_bin, n_phi_per_bin, em_breaks_kev, phi_breaks_deg)
+        self._set_binning(axes, n_em_per_bin, n_phi_per_bin, em_breaks_kev, phi_breaks_deg, phi_e1_breaks_kev,
+                          phi_e2_breaks_kev)
         assert self.probability is not None and self.subpixel_level_used is not None   # set by _set_binning
 
         level = _check_int(subpixel_level, "subpixel_level", minimum=0)
@@ -536,7 +591,7 @@ class NFBinnedTemplate:
 
         if missing.size:
             self.compute(axes, missing, level, n_em_per_bin, n_phi_per_bin, em_breaks_kev, phi_breaks_deg,
-                         points_per_chunk)
+                         phi_e1_breaks_kev, phi_e2_breaks_kev, points_per_chunk)
 
         # 2a. Local frame: counts = R * T * P
         if frame == "local":
@@ -566,6 +621,8 @@ class NFBinnedTemplate:
             n_phi_per_bin: int = 4,
             em_breaks_kev: ArrayLike | None = None,
             phi_breaks_deg: ArrayLike | None = None,
+            phi_e1_breaks_kev: ArrayLike | None = None,
+            phi_e2_breaks_kev: ArrayLike | None = None,
             scatt_nside: int = 32
             ) -> FreeNormBinnedBackground:
         """
@@ -589,6 +646,7 @@ class NFBinnedTemplate:
         counts = self.get_binned_background(axes, frame, history, pixels=None, subpixel_level=subpixel_level,
                                             n_em_per_bin=n_em_per_bin, n_phi_per_bin=n_phi_per_bin,
                                             em_breaks_kev=em_breaks_kev, phi_breaks_deg=phi_breaks_deg,
+                                            phi_e1_breaks_kev=phi_e1_breaks_kev, phi_e2_breaks_kev=phi_e2_breaks_kev,
                                             scatt_nside=scatt_nside)
         
         contents = cast(np.ndarray, counts.contents)                     # dense, no units (cast: type checker only)
@@ -662,7 +720,9 @@ class NFBinnedTemplate:
                       n_em_per_bin: int = 4,
                       n_phi_per_bin: int = 4,
                       em_breaks_kev: ArrayLike | None = None,
-                      phi_breaks_deg: ArrayLike | None = None) -> int:
+                      phi_breaks_deg: ArrayLike | None = None,
+                      phi_e1_breaks_kev: ArrayLike | None = None,
+                      phi_e2_breaks_kev: ArrayLike | None = None) -> int:
         """
         Number of density evaluations a ``compute`` call would need.
 
@@ -677,24 +737,39 @@ class NFBinnedTemplate:
         """
         em_edges_kev, phi_edges_deg, nside, scheme = _check_axes(axes)
 
-        n_em_nodes = len(binned_gl_nodes(em_edges_kev, _check_int(n_em_per_bin, "n_em_per_bin"),
-                                         as_breaks(em_breaks_kev))[0])
-        
-        n_phi_nodes = len(binned_gl_nodes(phi_edges_deg, _check_int(n_phi_per_bin, "n_phi_per_bin"),
-                                          as_breaks(phi_breaks_deg))[0])
-        
+        em_nodes, _, phi_nodes, _ = _em_phi_nodes(
+            em_edges_kev, phi_edges_deg, _check_int(n_em_per_bin, "n_em_per_bin"),
+            _check_int(n_phi_per_bin, "n_phi_per_bin"), as_breaks(em_breaks_kev), as_breaks(phi_breaks_deg),
+            _check_compton_breaks(phi_e1_breaks_kev, "phi_e1_breaks_kev"),
+            _check_compton_breaks(phi_e2_breaks_kev, "phi_e2_breaks_kev"))
+        n_em_nodes, n_phi_nodes = len(em_nodes), phi_nodes.shape[-1]
+
         level = _check_int(subpixel_level, "subpixel_level", minimum=0)
         nest = scheme == "nested"
         pixels = np.arange(hp.nside2npix(nside)) if pixels is None else np.atleast_1d(np.asarray(pixels, dtype=np.int64))
 
         # Sky nodes: 4**level per normal pixel, plus the refined nodes of each polar pixel
-        normal, normal_levels, polar, polar_levels = self._split_pixels(nside, pixels, nest, level)
-        n_sky = int((4**normal_levels).sum())
+        normal, normal_levels, polar, polar_levels, equator, _ = self._split_pixels(nside, pixels, nest, level)
+        n_sky = int((4**normal_levels).sum()) + len(equator) * self._n_equator_sky_nodes(nside)
         for pixel, pixel_level in zip(polar, polar_levels):
             weights = polar_pixel_nodes(nside, pixel, nest, int(pixel_level),
                                         max(int(pixel_level), self.pole_subpixel_level), self.pole_colat_rad)[2]
             n_sky += len(weights)
         return n_em_nodes * n_phi_nodes * n_sky
+
+    def _n_equator_sky_nodes(self, nside: int) -> int:
+        """Sky nodes per equator-ring pixel with the current equator settings (0 if the option is off)."""
+        if self.equator_psi_cuts_deg is None:
+            return 0
+        h = 2 / (3 * nside)                                             # diamond half-height in z
+        cuts = np.sin(np.deg2rad(self.equator_psi_cuts_deg))
+        n_pieces = 1 + len(np.unique(cuts[(cuts > 0) & (cuts < h)]))    # z pieces per side
+        return 2 * n_pieces * self.equator_points**2
+
+    @property
+    def _n_phi_nodes(self) -> int:
+        """Phi nodes per Em node (the same for all Em nodes; padded if the breaks follow Compton curves)."""
+        return self.phi_nodes_rad.shape[-1]
 
     # -----------------------------------------------------------------------
     # Checks that need the current binning
@@ -729,6 +804,67 @@ class NFBinnedTemplate:
 # ---------------------------------------------------------------------------
 # Input checks and small helpers (no template state needed)
 # ---------------------------------------------------------------------------
+
+def _em_phi_nodes(em_edges_kev: np.ndarray,
+                  phi_edges_deg: np.ndarray,
+                  n_em_per_bin: int,
+                  n_phi_per_bin: int,
+                  em_breaks_kev: np.ndarray,
+                  phi_breaks_deg: np.ndarray,
+                  phi_e1_breaks_kev: np.ndarray,
+                  phi_e2_breaks_kev: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Em and Phi nodes of a binning, and their weights per bin (shared by ``_set_binning`` and ``n_evaluations``).
+
+    Returns
+    -------
+    em_nodes : np.ndarray (n_em_nodes,)
+        Em nodes [keV].
+    em_weights : np.ndarray (n_em_bins, n_em_nodes)
+        dEm [keV] of each node in its bin, 0 for nodes of other bins.
+    phi_nodes : np.ndarray (n_phi_nodes,), or (n_em_nodes, n_phi_nodes) with Compton-curve breaks
+        Phi nodes [rad]; with Compton-curve breaks, one row per Em node.
+    phi_weights : np.ndarray (n_phi_bins, n_phi_nodes), or (n_phi_bins, n_em_nodes, n_phi_nodes)
+        dphi [rad], same layout.
+    """
+    phi_edges_rad = np.deg2rad(phi_edges_deg)
+    compton_curves = phi_e1_breaks_kev.size + phi_e2_breaks_kev.size > 0
+    if compton_curves:
+        # Em bins are also split where a Compton curve crosses a Phi bin edge
+        em_breaks_kev = np.concatenate([em_breaks_kev, compton_em_breaks(phi_edges_rad, phi_e1_breaks_kev,
+                                                                         phi_e2_breaks_kev)])
+
+    em_nodes, em_node_weights, em_bin_index = binned_gl_nodes(em_edges_kev, n_em_per_bin, em_breaks_kev)
+    em_weights = node_to_bin_matrix(em_node_weights, em_bin_index, len(em_edges_kev) - 1)
+
+    if compton_curves:
+        # Phi breaks on the Compton curves: different Phi nodes at every Em node
+        phi_nodes, phi_weights = compton_phi_gl_nodes(phi_edges_rad, n_phi_per_bin, np.deg2rad(phi_breaks_deg),
+                                                      em_nodes, phi_e1_breaks_kev, phi_e2_breaks_kev)
+        return em_nodes, em_weights, phi_nodes, phi_weights
+
+    phi_nodes, phi_node_weights, phi_bin_index = binned_gl_nodes(phi_edges_rad, n_phi_per_bin,
+                                                                 np.deg2rad(phi_breaks_deg))
+    phi_weights = node_to_bin_matrix(phi_node_weights, phi_bin_index, len(phi_edges_deg) - 1)
+    return em_nodes, em_weights, phi_nodes, phi_weights
+
+
+def _check_equator_cuts(cuts_deg: ArrayLike | None) -> np.ndarray | None:
+    """Offsets from psi = 90 deg [deg] of the equator-ring cuts: finite, in (0, 90); None = option off."""
+    if cuts_deg is None:
+        return None
+    cuts_deg = np.unique(as_breaks(cuts_deg))
+    if np.any(cuts_deg <= 0) or np.any(cuts_deg >= 90) or not np.all(np.isfinite(cuts_deg)):
+        raise ValueError(f"equator_psi_cuts_deg must be in (0, 90) deg, got {cuts_deg}.")
+    return cuts_deg
+
+
+def _check_compton_breaks(energies_kev: ArrayLike | None, name: str) -> np.ndarray:
+    """Fixed energies E1 or E2 [keV] of the Compton-curve Phi breaks: finite and > 0 (None = off)."""
+    energies_kev = np.unique(as_breaks(energies_kev))
+    if np.any(energies_kev <= 0) or not np.all(np.isfinite(energies_kev)):
+        raise ValueError(f"{name} must be finite and > 0 keV, got {energies_kev}.")
+    return energies_kev
 
 def _check_axes(axes: Axes) -> tuple[np.ndarray, np.ndarray, int, str]:
     """Em edges [keV], Phi edges [deg], PsiChi NSIDE and scheme from histpy Axes."""

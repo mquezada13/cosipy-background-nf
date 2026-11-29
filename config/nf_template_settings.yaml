@@ -60,6 +60,19 @@ dc4_511keV:
     part-04: {group: combined, labels: e + g + i + j + k + l, phi_breaks_deg: [15.5, 16.0, 16.5, 17.0, 89.5, 90.5, 91.0, 91.5, 92.0]}
     part-05: {group: SAA photons, labels: h, phi_breaks_deg: [15.5, 16.0, 16.5, 17.0, 89.5, 90.5, 91.0, 91.5, 92.0]}   # activation after the passages (passages cut)
 
+  # Adaptive integration (NFAdaptiveTemplate, src/nf_template/template_adaptive.py): same template, other integral.
+  # Cuts from the quadrature block above; template.py's pole corrections have no adaptive counterpart (psi cuts
+  # near the poles: none established at 511 keV). Stopping rule (z_tol, min_cells_per_bin, max_cells_per_bin,
+  # max_iter): class defaults until the convergence check (notebook 16).
+  adaptive:
+    status: not validated
+    quadrature:                    # arguments of NFAdaptiveTemplate.compute / get_binned_background
+      em_breaks_kev: [511.0]
+      phi_breaks_deg: [15.5, 16.0, 16.5, 17.0]           # part 01; parts 02-05: phi_breaks_deg of `components`
+    template:                      # arguments of NFAdaptiveTemplate(...)
+      seam_delta_deg: 0.2
+    validation: []
+
 #----------------------------------------------------------------------------------------------
 #--------------------------------- Crab continuum ---------------------------------------------
 #----------------------------------------------------------------------------------------------
@@ -79,3 +92,23 @@ dc4_crab_continuum:
   quadrature: null                                       # to be determined by a convergence check
   template: null
   validation: []
+
+  # Adaptive integration (NFAdaptiveTemplate, src/nf_template/template_adaptive.py): same template, other integral.
+  # Cuts = known edges of the density, from notebook 15 (cell 6; found in notebook 12). Stopping rule (z_tol,
+  # min_cells_per_bin, max_cells_per_bin, max_iter): class defaults until the convergence check (notebook 15).
+  adaptive:
+    status: not validated
+    quadrature:                    # arguments of NFAdaptiveTemplate.compute / get_binned_background
+      em_breaks_kev: [100.1, 100.3, 100.6, 101.0, 102.0, 104.0,          # NF domain edge at Em = 100 keV
+                      264.0, 279.0, 358.0,                                 # Em blocks
+                      501.95787635563414, 511.0, 520.0421236443658]        # 511 keV line: 511 -+ sqrt(511) * 0.40 (Pascal's w1)
+      phi_breaks_deg: [155.0]                                              # Phi block
+      phi_e1_breaks_kev: [7.5, 8.0, 8.5, 9.0, 9.5, 10.0,                   # E1 cliff (7.5-10 keV)
+                          16.0, 16.5, 17.0, 17.5, 18.0, 18.5, 19.0, 19.5, 20.0, 21.0]   # E1 ramp (16.7-19.7 keV)
+      phi_e2_breaks_kev: [500.0, 511.0, 520.0]                             # E2 = 511 keV spike
+      psi_cuts_deg: [87.0, 89.0, 89.7, 89.9, 90.0, 90.1, 90.3, 91.0, 93.0,         # needle at psi = 90 deg
+                     11.3, 11.65, 12.0, 12.3, 12.5, 12.7,                          # edge ~12.3 deg from the north pole
+                     167.3, 167.5, 167.7, 168.0, 168.35, 168.7]                    # ... and from the south pole
+    template:                      # arguments of NFAdaptiveTemplate(...)
+      seam_delta_deg: 0.2
+    validation: []
