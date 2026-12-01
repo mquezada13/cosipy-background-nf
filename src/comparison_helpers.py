@@ -20,6 +20,7 @@ RA_LABELS = {"Observed": "simulation", "Fitted expectation": "FINAL template"}
 def chi2_text(res):
     """chi2/dof = mean of r_i^2 (nothing fitted, so dof = n); noise only gives 1 +- sqrt(2/n)."""
     r = np.asarray(res).ravel()
+    r = r[np.isfinite(r)]          # NaN = bins without expected counts (residual class), left out
     n = r.size
     return f"chi2/dof {np.mean(r**2):.3f} (noise only: 1 ± {np.sqrt(2 / n):.3f}, {n} values)"
 
@@ -27,6 +28,7 @@ def chi2_text(res):
 def residual_summary(res):
     """Mean, spread, share beyond +-2 and chi2/dof of residuals. Noise only: 0, 1, 4.6%, 1."""
     r = np.asarray(res).ravel()
+    r = r[np.isfinite(r)]          # NaN = bins without expected counts (residual class), left out
     return f"mean {r.mean():+.3f}, std {r.std():.3f}, |r| > 2 in {np.mean(np.abs(r) > 2):5.1%}, {chi2_text(r)}"
 
 
@@ -59,6 +61,26 @@ def chi_line_pixels(nside, chi_deg=(0, 90, 180, 270)):
     mask = np.zeros(hp.nside2npix(nside), bool)
     mask[pixels] = True
     return mask
+
+
+def per_ring(counts_pix, ring_index):
+    # counts per pixel (3072,) -> sum over the pixels of each psi ring, (63,)
+    return np.bincount(ring_index, weights=counts_pix)
+
+
+def pearson(observed, expected):
+    # residual (observed - expected) / sqrt(expected), for plain arrays without a residual-class object
+    # (psi rings, time bins); bins with expected = 0 are left out
+    keep = expected > 0
+    return (observed[keep] - expected[keep]) / np.sqrt(expected[keep])
+
+
+def ring_residuals(ra, ring_index):
+    # psi-ring residuals of a residual-class object: its counts per pixel, summed over the pixels of each ring
+    pixels = ra.projection_function("PsiChi")                                  # observed and expected per pixel
+    observed = per_ring(np.asarray(pixels["observed"].contents), ring_index)
+    expected = per_ring(np.asarray(pixels["expected"].contents), ring_index)
+    return pearson(observed, expected)
 
 
 def phi_ring(counts, ring_index):
@@ -95,6 +117,18 @@ def tidy_legends(figure, fontsize=8, rename=None):
     if figure._suptitle is not None:
         figure._suptitle.set_fontsize(16)
     return figure
+
+
+def sky_figure(plotter, name):
+    # residual-class figure: map of the pixel residuals + their histogram
+    return plotter.plot("PsiChi_projection", residual_type="pearson", show_gaussian_reference=True,
+                        label=name, show=False)
+
+
+def phi_figure(plotter, name):
+    # residual-class figure: Phi profile + residuals
+    return plotter.plot("Phi_projection", residual_type="pearson", show_gaussian_reference=True,
+                        label=name, show=False)
 
 
 def in_grid(make_figure, analyses, labels, plotter, n_cols=2, width=22, rename=RA_LABELS):
