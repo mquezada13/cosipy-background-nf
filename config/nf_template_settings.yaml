@@ -1,0 +1,114 @@
+# Integration settings of the NF binned template (src/nf_template), one block per analysis binning.
+#
+# Each block:
+#   status      validated / not validated
+#   model       NF model the settings were checked with
+#   binning     the analysis binning (from the DC4 dataio yaml)
+#   quadrature  arguments of NFBinnedTemplate.compute / get_binned_background
+#   template    arguments of NFBinnedTemplate(...)
+#   validation  where the settings were checked (notebooks, output files)
+#
+# Angles in deg, energies in keV.
+
+#----------------------------------------------------------------------------------------------
+#--------------------------------- 511 keV line ---------------------------------------------
+#----------------------------------------------------------------------------------------------
+dc4_511keV:
+  status: validated
+  model: model/nfbackground_part-01_v3-00.fits          # component 01 only
+
+  binning:
+    source: dataio_511.yaml
+    em_edges_kev: [509.0, 513.0]                         # 1 energy bin
+    phi_bin_deg: 3                                       # 60 bins, 0-180 deg
+    nside: 16
+    scheme: ring
+
+  quadrature:
+    subpixel_level: 2
+    n_em_per_bin: 4
+    n_phi_per_bin: 4
+    em_breaks_kev: [511.0]
+    phi_breaks_deg: [15.5, 16.0, 16.5, 17.0]
+
+  template:
+    seam_delta_deg: 0.2
+    polar_rings: 1                 # HEALPix rings from each pole (= centre < 4 deg at NSIDE 16)
+    polar_subpixel_level: 5
+    pole_colat_deg: 1.0
+    pole_subpixel_level: 7
+    near_pole_rings: 3             # (= centre < 10 deg at NSIDE 16)
+    near_pole_subpixel_level: 3
+
+  validation:
+    - notebooks/02_511_template/09_nf_background.ipynb, Sections 5-6: Em and Phi quadrature (FINAL)
+    - notebooks/02_511_template/09_nf_background.ipynb, Sections 10-11: chi = 0 seam and pole corrections
+    - data/NF_background/convergence/part-01_k2_vs_k3_block0of1.hdf5: sky level k = 2 vs k = 3
+
+  # The quadrature block above is what the part 01 template used (and what notebooks 11 and 13 read).
+  # Parts 02-05 use the same settings except phi_breaks_deg, extended around phi = 90 deg
+  # (edge + peak in parts 03 and 04), as in scripts/compute_full_sky_template.py.
+  # Validated in notebooks/02_511_template/13_all_components_511keV.ipynb on test pixels, parts 01-05:
+  # Em (Section 5), Phi (Sections 6, 6.2), k = 2 vs 3 (Section 7), polar pixel 0 (Section 8).
+  # Not re-tested for 02-05: chi = 0 strip and near-pole level (part 01 values applied).
+  components:
+    # Groups as requested from Pascal (Figure 10 labels of the DC4 background paper);
+    # NOT verified against his training selections.
+    part-01: {group: EGB photons, labels: b, phi_breaks_deg: [15.5, 16.0, 16.5, 17.0]}
+    part-02: {group: albedo photons, labels: c, phi_breaks_deg: [15.5, 16.0, 16.5, 17.0, 89.5, 90.5, 91.0, 91.5, 92.0]}
+    part-03: {group: albedo + primary positrons, labels: f + m, phi_breaks_deg: [15.5, 16.0, 16.5, 17.0, 89.5, 90.5, 91.0, 91.5, 92.0]}
+    part-04: {group: combined, labels: e + g + i + j + k + l, phi_breaks_deg: [15.5, 16.0, 16.5, 17.0, 89.5, 90.5, 91.0, 91.5, 92.0]}
+    part-05: {group: SAA photons, labels: h, phi_breaks_deg: [15.5, 16.0, 16.5, 17.0, 89.5, 90.5, 91.0, 91.5, 92.0]}   # activation after the passages (passages cut)
+
+  # Adaptive integration (NFAdaptiveTemplate, src/nf_template/template_adaptive.py): same template, other integral.
+  # Cuts from the quadrature block above; template.py's pole corrections have no adaptive counterpart (psi cuts
+  # near the poles: none established at 511 keV). Stopping rule (z_tol, min_cells_per_bin, max_cells_per_bin,
+  # max_iter): class defaults until the convergence check (notebook 16).
+  adaptive:
+    status: not validated
+    quadrature:                    # arguments of NFAdaptiveTemplate.compute / get_binned_background
+      em_breaks_kev: [511.0]
+      phi_breaks_deg: [15.5, 16.0, 16.5, 17.0]           # part 01; parts 02-05: phi_breaks_deg of `components`
+    template:                      # arguments of NFAdaptiveTemplate(...)
+      seam_delta_deg: 0.2
+    validation: []
+
+#----------------------------------------------------------------------------------------------
+#--------------------------------- Crab continuum ---------------------------------------------
+#----------------------------------------------------------------------------------------------
+
+dc4_crab_continuum:
+  status: not validated
+  model:  model/nfbackground_part-01_v3-00.fits          # component 01 only
+
+  binning:
+    source: dataio_continuum.yaml
+    em_edges_kev: [100.0, 158.489, 251.189, 398.107, 630.957, 1000.0,
+                   1584.89, 2511.89, 3981.07, 6309.57, 10000.0]     # 10 energy bins
+    phi_bin_deg: 6                                       # 30 bins, 0-180 deg
+    nside: 8
+    scheme: ring
+
+  quadrature: null                                       # to be determined by a convergence check
+  template: null
+  validation: []
+
+  # Adaptive integration (NFAdaptiveTemplate, src/nf_template/template_adaptive.py): same template, other integral.
+  # Cuts = known edges of the density, from notebook 15 (cell 6; found in notebook 12). Stopping rule (z_tol,
+  # min_cells_per_bin, max_cells_per_bin, max_iter): class defaults until the convergence check (notebook 15).
+  adaptive:
+    status: not validated
+    quadrature:                    # arguments of NFAdaptiveTemplate.compute / get_binned_background
+      em_breaks_kev: [100.1, 100.3, 100.6, 101.0, 102.0, 104.0,          # NF domain edge at Em = 100 keV
+                      264.0, 279.0, 358.0,                                 # Em blocks
+                      501.95787635563414, 511.0, 520.0421236443658]        # 511 keV line: 511 -+ sqrt(511) * 0.40 (Pascal's w1)
+      phi_breaks_deg: [155.0]                                              # Phi block
+      phi_e1_breaks_kev: [7.5, 8.0, 8.5, 9.0, 9.5, 10.0,                   # E1 cliff (7.5-10 keV)
+                          16.0, 16.5, 17.0, 17.5, 18.0, 18.5, 19.0, 19.5, 20.0, 21.0]   # E1 ramp (16.7-19.7 keV)
+      phi_e2_breaks_kev: [500.0, 511.0, 520.0]                             # E2 = 511 keV spike
+      psi_cuts_deg: [87.0, 89.0, 89.7, 89.9, 90.0, 90.1, 90.3, 91.0, 93.0,         # needle at psi = 90 deg
+                     11.3, 11.65, 12.0, 12.3, 12.5, 12.7,                          # edge ~12.3 deg from the north pole
+                     167.3, 167.5, 167.7, 168.0, 168.35, 168.7]                    # ... and from the south pole
+    template:                      # arguments of NFAdaptiveTemplate(...)
+      seam_delta_deg: 0.2
+    validation: []
