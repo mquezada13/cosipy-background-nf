@@ -121,7 +121,7 @@ class TimeAveragedNFDensity:
             Torch device.
         rate_block_size : int, default 100
             Intervals per ``evaluate_rate`` call (large calls segfaulted before:
-            scripts/generate_nf_background.py:121).
+            scripts/sample_v2_with_event_times.py:121).
         """
         # Model dictionary: "version", "density_input", "rate_input"
         model_file = load_nf_model(model_path)                                  # Pascal's NFModelIO.py

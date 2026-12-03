@@ -47,7 +47,7 @@ dc4_511keV:
 
   # The quadrature block above is what the part 01 template used (and what notebooks 11 and 13 read).
   # Parts 02-05 use the same settings except phi_breaks_deg, extended around phi = 90 deg
-  # (edge + peak in parts 03 and 04), as in scripts/compute_full_sky_template.py.
+  # (edge + peak in parts 03 and 04), as in scripts/compute_template_v3.py.
   # Validated in notebooks/02_511_template/13_all_components_511keV.ipynb on test pixels, parts 01-05:
   # Em (Section 5), Phi (Sections 6, 6.2), k = 2 vs 3 (Section 7), polar pixel 0 (Section 8).
   # Not re-tested for 02-05: chi = 0 strip and near-pole level (part 01 values applied).

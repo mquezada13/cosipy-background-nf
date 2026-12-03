@@ -22,7 +22,7 @@ This script
 
 Run from the repository root with::
 
-    python scripts/generate_nf_background.py
+    python scripts/sample_v2_with_event_times.py
 """
 
 import argparse

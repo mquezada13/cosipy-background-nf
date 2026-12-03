@@ -2,8 +2,8 @@
 
 Run from the project root (about 7-8 h on the Mac; resumes if interrupted):
 
-    .venv/bin/python scripts/compute_full_sky_template_v2.py
-    .venv/bin/python scripts/compute_full_sky_template_v2.py --max-pixels 2   # quick test run
+    .venv/bin/python scripts/compute_template_v2.py
+    .venv/bin/python scripts/compute_template_v2.py --max-pixels 2   # quick test run
 
 Version 2 (``model/nfbackground_v2-00.pt``) is the total DC4 background with a
 time-dependent density p(x | t) and rate R(t). ``TimeAveragedNFDensity``
@@ -13,7 +13,7 @@ distributed like the expected counts); ``TimeAveragedTemplate`` integrates
 that average per bin exactly as ``NFBinnedTemplate`` does for a version 3
 part. See src/nf_template/time_averaged.py.
 
-This is the version 2 counterpart of scripts/compute_full_sky_template.py
+This is the version 2 counterpart of scripts/compute_template_v3.py
 (version 3 parts), which is not changed.
 
 Inputs and settings
@@ -85,7 +85,7 @@ ORI_PATH = PROJECT_ROOT / "data/DC4_orientation.ori"
 SETTINGS_PATH = PROJECT_ROOT / "config/nf_template_settings.yaml"
 SETTINGS_BLOCK = "dc4_511keV_v2"
 
-# Time window of the analysis [unix s] (as compute_full_sky_template.py): the whole orientation file
+# Time window of the analysis [unix s] (as compute_template_v3.py): the whole orientation file
 TMIN, TMAX = 1835487300.036206, 1843467254.887687
 
 # Seed of the per-point random times (reset before each step with the step's first pixel)

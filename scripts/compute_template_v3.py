@@ -2,8 +2,8 @@
 
 Run from the project root (takes ~6.5 h per part; resumes if interrupted):
 
-    .venv/bin/python scripts/compute_full_sky_template.py --part 2
-    .venv/bin/python scripts/compute_full_sky_template.py --part 2 --max-pixels 2   # quick test run
+    .venv/bin/python scripts/compute_template_v3.py --part 2
+    .venv/bin/python scripts/compute_template_v3.py --part 2 --max-pixels 2   # quick test run
 
 This is the full-sky version of the last test of notebook 09 (Section 11.2):
 ``NFBinnedTemplate`` with its default settings (chi = 0 strip and pole
