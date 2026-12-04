@@ -52,7 +52,7 @@ ORIENTATION_PATH = PROJECT_ROOT / "data/DC4_orientation.ori"
 
 # Files created by this workflow; they are not contained in the checkpoint.
 TEST_OUTPUT_PATH = PROJECT_ROOT / "data/NF_background/samples/total_v2-00_time-dependent_test.hdf5"
-FULL_OUTPUT_PATH = PROJECT_ROOT / "data/NF_background/samples/total_v2-00_time-dependent_full.hdf5"
+FULL_OUTPUT_PATH = PROJECT_ROOT / "data/NF_background/samples/total_v2-00_time-dependent_DC4_seed42.hdf5"
 # Use separate reproducible random streams for the total count and event times.
 EVENT_COUNT_SEED = 42
 EVENT_TIME_SEED = 43
