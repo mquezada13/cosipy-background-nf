@@ -6,9 +6,15 @@ installed cosipy, with Pascal's version-3 NF code (branch scipascal_area-renorma
 
 Modules
 -------
+base
+    ``NFTemplateBase``: model, density, binning and outputs (N_i = R * T * P_i,
+    Galactic rotation, cosipy background model); no integral.
 template
-    ``NFBinnedTemplate``: computes P_i, the expected counts, and the binned
-    background model for the fit (``get_free_norm_background``).
+    ``NFBinnedTemplate``: P_i by Gauss-Legendre quadrature, the expected
+    counts, and the binned background model for the fit (``get_free_norm_background``).
+template_vegas
+    ``NFVegasTemplate``: P_i by VEGAS, bin by bin, with an error per bin;
+    same outputs. Independent of ``template``.
 quadrature
     Integration nodes and weights for Em, Phi and the sky; no NF model inside.
 galactic
@@ -35,8 +41,10 @@ Example (DC4 511 keV imaging binning, from the repository root)
         tmin=1835487300.036206, tmax=1843467254.887687, em_breaks_kev=[511.0])
 """
 
+from .base import NFTemplateBase
 from .template import NFBinnedTemplate
+from .template_vegas import NFVegasTemplate
 from .galactic import galactic_conversion_matrix
 from .quadrature import near_pole, ring_from_pole
 
-__all__ = ["NFBinnedTemplate", "galactic_conversion_matrix", "near_pole"]
+__all__ = ["NFTemplateBase", "NFBinnedTemplate", "NFVegasTemplate", "galactic_conversion_matrix", "near_pole"]
