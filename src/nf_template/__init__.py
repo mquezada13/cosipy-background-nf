@@ -9,9 +9,6 @@ Modules
 template
     ``NFBinnedTemplate``: computes P_i, the expected counts, and the binned
     background model for the fit (``get_free_norm_background``).
-template_adaptive
-    ``NFAdaptiveTemplate``: the same template and outputs, with an adaptive
-    integral (Genz-Malik cells refined per bin) instead of fixed nodes.
 quadrature
     Integration nodes and weights for Em, Phi and the sky; no NF model inside.
 galactic
@@ -39,8 +36,7 @@ Example (DC4 511 keV imaging binning, from the repository root)
 """
 
 from .template import NFBinnedTemplate
-from .template_adaptive import NFAdaptiveTemplate
 from .galactic import galactic_conversion_matrix
 from .quadrature import near_pole, ring_from_pole
 
-__all__ = ["NFBinnedTemplate", "NFAdaptiveTemplate", "galactic_conversion_matrix", "near_pole"]
+__all__ = ["NFBinnedTemplate", "galactic_conversion_matrix", "near_pole"]
