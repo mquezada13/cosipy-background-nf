@@ -32,7 +32,7 @@ deconvolution:
         activate: False
         index: 0.5
     smoothing:
-        activate: True
+        activate: False
         FWHM:
             value: 2.0
             unit: "deg"
