@@ -138,12 +138,19 @@ def in_grid(make_figure, analyses, labels, plotter, n_cols=2, width=22, rename=R
     plotter(analysis) builds the plotting object (e.g. PlottingResiduals); make_figure(plotting, name)
     draws one figure with show=False and returns it.
     """
-    images = []
+    figures = []
     for key, analysis in analyses.items():
-        f = tidy_legends(make_figure(plotter(analysis), labels[key]), rename=rename)
-        f.canvas.draw()
-        images.append(np.asarray(f.canvas.buffer_rgba()))
-        plt.close(f)
+        figures.append(tidy_legends(make_figure(plotter(analysis), labels[key]), rename=rename))
+    show_in_grid(figures, n_cols=n_cols, width=width)
+
+
+def show_in_grid(figures, n_cols=2, width=22):
+    """Show finished figures side by side, n_cols per row (each figure is copied as an image, then closed)."""
+    images = []
+    for figure in figures:
+        figure.canvas.draw()
+        images.append(np.asarray(figure.canvas.buffer_rgba()))
+        plt.close(figure)
     n_rows = -(-len(images) // n_cols)
     height_per_row = width / n_cols * images[0].shape[0] / images[0].shape[1]
     fig, axes = plt.subplots(n_rows, n_cols, figsize=(width, height_per_row * n_rows))
