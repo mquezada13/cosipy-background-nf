@@ -1,0 +1,48 @@
+# Copy of imagedeconvolution_gal_511keV_30it.yml (DC4 workflow file, iteration_max 15 -> 30).
+# Only change: one background normalization range per part (keys part01-part05), so that each of the
+# five background templates has its own free normalization in one fit (notebook 23).
+# The keys must match the keys of dict_bkg_binned_data in DataIF_COSI_DC2.load.
+author: Hiroki Yoneda
+date: 2024-06-12
+model_definition:
+  class: "AllSkyImage"
+  property:
+    coordinate: "galactic"
+    nside: 16
+    scheme: "ring"
+    energy_edges: # shoud be the same as the response matrix
+      value: [509.0, 513.0]
+      unit: "keV"
+    unit: "cm-2 s-1 sr-1" # do not change it as for now
+  initialization:
+    algorithm: "flat" # more methods, e.g., simple-backprojection, user-defined, would be implemented.
+    parameter:
+      value: [1.0e-4] #the number of these values should be the same as "the number of energy_edges - 1".
+      unit: "cm-2 s-1 sr-1"  # do not change it as for now
+deconvolution:
+  algorithm: "RLadvanced"
+  parameter:
+    iteration_max: 30
+    acceleration:
+        activate: True
+        algorithm: "MaxStep"
+        accel_factor_max: 10.0
+        accel_bkg_norm: False
+    response_weighting:
+        activate: False
+        index: 0.5
+    smoothing:
+        activate: False
+        FWHM:
+            value: 2.0
+            unit: "deg"
+    stopping_criteria:
+        statistics: "log-likelihood"
+        threshold: 0.01
+    background_normalization_optimization:
+        activate: True
+        range: {"part01": [0.01, 10.0], "part02": [0.01, 10.0], "part03": [0.01, 10.0], "part04": [0.01, 10.0], "part05": [0.01, 10.0]}
+    save_results:
+        activate: False
+        directory: "./results"
+        only_final_result: False
