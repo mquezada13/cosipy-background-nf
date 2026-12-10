@@ -29,8 +29,8 @@ from cosipy.background_estimation.ml.NFBackgroundModels import ConstantBackgroun
 from cosipy.background_estimation.free_norm_threeml_binned_bkg import FreeNormBinnedBackground   # cosipy's free_norm_threeml_binned_bkg.py
 
 from .quadrature import (as_breaks, binned_gl_nodes, node_to_bin_matrix, compton_em_breaks,
-                         compton_phi_gl_nodes, ring_from_pole, healpix_subpixel_nodes, polar_pixel_nodes,
-                         equator_pixel_nodes)
+                         compton_phi_gl_nodes, ring_from_pole, touches_chi_zero, healpix_subpixel_nodes,
+                         polar_pixel_nodes, equator_pixel_nodes)
 from .galactic import galactic_conversion_matrix
 
 logger = logging.getLogger(__name__)
@@ -70,6 +70,17 @@ class NFBinnedTemplate:
         [] = cut at 90 deg only; None (default) = off.
     equator_points : int, default 4
         Gauss-Legendre nodes per psi piece and per chi range of those pixels.
+    seam_pixel_subpixel_level : int, optional
+        Pixels whose boundary touches chi = 0 (``quadrature.touches_chi_zero``)
+        get at least this sub-pixel level: the strip moved by seam_delta_deg
+        converges slowly with k there (notebook 26, Sections 7.7 and 8).
+        None (default) = off. Polar and equator-ring pixels keep their own nodes.
+    seam_near_pole_rings : int, default 0
+    seam_near_pole_subpixel_level : int, optional
+        Pixels touching chi = 0 within seam_near_pole_rings HEALPix rings of
+        a pole get at least seam_near_pole_subpixel_level (notebook 26,
+        Section 11: there the strip needs level 5, elsewhere level 4 is enough).
+        None (default) = off.
 
     Attributes
     ----------
@@ -97,7 +108,10 @@ class NFBinnedTemplate:
                  near_pole_rings: int = 3,
                  near_pole_subpixel_level: int = 3,
                  equator_psi_cuts_deg: ArrayLike | None = None,
-                 equator_points: int = 4) -> None:
+                 equator_points: int = 4,
+                 seam_pixel_subpixel_level: int | None = None,
+                 seam_near_pole_rings: int = 0,
+                 seam_near_pole_subpixel_level: int | None = None) -> None:
 
         self.model_path = model_path
         self.batch_size = _check_int(batch_size, "batch_size")
@@ -120,6 +134,16 @@ class NFBinnedTemplate:
         # Equator ring: grid cut at psi = 90 deg instead of HEALPix sub-pixels (None = off)
         self.equator_psi_cuts_deg = _check_equator_cuts(equator_psi_cuts_deg)
         self.equator_points = _check_int(equator_points, "equator_points")
+
+        # Pixels touching chi = 0: a minimum sub-pixel level (None = off)
+        self.seam_pixel_subpixel_level = (None if seam_pixel_subpixel_level is None else
+                                          _check_int(seam_pixel_subpixel_level, "seam_pixel_subpixel_level",
+                                                     minimum=0))
+        # Pixels touching chi = 0 near a pole: a higher minimum level (None = off)
+        self.seam_near_pole_rings = _check_int(seam_near_pole_rings, "seam_near_pole_rings", minimum=0)
+        self.seam_near_pole_subpixel_level = (None if seam_near_pole_subpixel_level is None else
+                                              _check_int(seam_near_pole_subpixel_level,
+                                                         "seam_near_pole_subpixel_level", minimum=0))
 
         self._load_model(model_path)
 
@@ -197,7 +221,9 @@ class NFBinnedTemplate:
                     self.pole_colat_rad, self.pole_subpixel_level,              # ... and their refinement at the pole
                     self.near_pole_rings, self.near_pole_subpixel_level,        # pixels near a pole
                     None if self.equator_psi_cuts_deg is None else tuple(self.equator_psi_cuts_deg),
-                    self.equator_points)                                        # equator ring
+                    self.equator_points,                                        # equator ring
+                    self.seam_pixel_subpixel_level,                             # pixels touching chi = 0
+                    self.seam_near_pole_rings, self.seam_near_pole_subpixel_level)   # ... near a pole
         if settings == self._settings:
             return
 
@@ -301,7 +327,10 @@ class NFBinnedTemplate:
         Sub-pixel level each pixel gets when ``subpixel_level`` is requested.
 
         ``subpixel_level`` in general, at least ``near_pole_subpixel_level``
-        near a pole, and at least ``polar_subpixel_level`` in polar pixels.
+        near a pole, at least ``seam_pixel_subpixel_level`` (if set) in pixels
+        touching chi = 0, at least ``seam_near_pole_subpixel_level`` (if set) in
+        those within ``seam_near_pole_rings`` of a pole, and at least
+        ``polar_subpixel_level`` in polar pixels.
 
         Returns
         -------
@@ -313,6 +342,12 @@ class NFBinnedTemplate:
         polar = ring <= self.polar_rings                                    # the polar pixels
 
         levels = np.where(near, max(subpixel_level, self.near_pole_subpixel_level), subpixel_level)   # near-pole (rings 1-3): at least 3; others: subpixel_level
+        if self.seam_pixel_subpixel_level is not None:
+            seam = touches_chi_zero(nside, pixels, nest)                    # pixels touching chi = 0
+            levels = np.where(seam, np.maximum(levels, self.seam_pixel_subpixel_level), levels)      # at least seam_pixel_subpixel_level
+        if self.seam_near_pole_subpixel_level is not None:
+            seam_near = touches_chi_zero(nside, pixels, nest) & (ring <= self.seam_near_pole_rings)  # chi = 0 pixels near a pole
+            levels = np.where(seam_near, np.maximum(levels, self.seam_near_pole_subpixel_level), levels)
         levels = np.where(polar, max(subpixel_level, self.polar_subpixel_level), levels)             # polar (ring 1): at least 5; others: unchanged
         return levels
 

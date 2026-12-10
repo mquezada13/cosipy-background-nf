@@ -358,6 +358,49 @@ def ring_from_pole(
     return np.minimum(from_north, len(ring_colatitudes) + 1 - from_north)
 
 
+def touches_chi_zero(
+        nside: int,
+        pixels: ArrayLike,
+        nest: bool,
+        step: int = 4
+        ) -> np.ndarray:
+    """
+    Which pixels have a boundary point on the meridian chi = 0 (edge or corner).
+
+    A pixel touches chi = 0 if a boundary point lies on it, or if its boundary
+    has points on both sides of it (the meridian crosses the pixel, e.g. pixel
+    1440 at NSIDE 16). Boundary points at a pole (chi undefined) are ignored.
+
+    Parameters
+    ----------
+    nside : int
+        HEALPix NSIDE.
+    pixels : array_like of int
+        Pixel indices.
+    nest : bool
+        True for NESTED ordering, False for RING.
+    step : int, default 4
+        Boundary points per pixel side (``healpy.boundaries``).
+
+    Returns
+    -------
+    np.ndarray of bool (n_pixels,)
+    """
+    pixels = np.atleast_1d(np.asarray(pixels, dtype=np.int64))
+    # Boundary points as unit vectors, shape (n_pixels, 3, 4 * step)
+    vectors = np.asarray(hp.boundaries(nside, pixels, step=step, nest=nest)).reshape(len(pixels), 3, -1)
+    x, y = vectors[:, 0, :], vectors[:, 1, :]
+    chi = np.mod(np.arctan2(y, x), 2 * np.pi)                           # longitude in [0, 2 pi)
+    off_pole = np.hypot(x, y) > 1e-9                                    # chi is undefined at a pole
+
+    tol = 1e-9
+    on_meridian = (np.minimum(chi, 2 * np.pi - chi) < tol) & off_pole   # boundary point on chi = 0
+    near_zero = (chi < np.pi / 2) & off_pole                            # points just east of chi = 0 ...
+    near_2pi = (chi > 3 * np.pi / 2) & off_pole                         # ... and just west of it
+    crossed = near_zero.any(axis=1) & near_2pi.any(axis=1)              # boundary on both sides: the meridian crosses
+    return on_meridian.any(axis=1) | crossed
+
+
 def healpix_subpixel_nodes(
         nside: int, 
         level: int, 

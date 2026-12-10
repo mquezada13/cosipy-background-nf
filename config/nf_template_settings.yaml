@@ -116,6 +116,62 @@ dc4_511keV_v2:
     - "notebooks/02_511_template/18_nf_v2_511_convergence.ipynb: seeds, k, Em, Phi, Phi breaks at 90 deg, equator pixel 1520, polar pixel 0"
 
 #----------------------------------------------------------------------------------------------
+#--------------------------------- 1173 keV line (60Fe) ---------------------------------------
+#----------------------------------------------------------------------------------------------
+# Validated in notebooks/05_1173keV_templete/26_convergence_60Fe_1173keV.ipynb, one section per part.
+# quadrature and template = the base settings, found on part 01 (Section 5). Each entry under
+# `components` overrides them for that part (Phi breaks, Em points, sky levels), validated to 0.5 %
+# per bin and pixel on the test pixels (Sections 5-13).
+dc4_1173keV:
+  status: parts 01-05 validated on test pixels and full-sky k = 2 vs 3 (0.5 % limit; failing pixels fixed in notebook 26 Section 14); ready for the full-sky runs
+  model: model/nfbackground_part-01_v3-00.fits          # base settings found with component 01
+
+  binning:
+    source: axes of the DC4 binned background gal_DC4_bkg_Fe60_low_binned_smoothed_fwhm_10.0deg.hdf5
+    em_edges_kev: [1170.0, 1176.0]                       # 1 energy bin
+    phi_bin_deg: 3                                       # 60 bins, 0-180 deg
+    nside: 16
+    scheme: ring
+
+  quadrature:
+    subpixel_level: 2
+    n_em_per_bin: 2                                      # no background line in 1170-1176 keV: no Em break
+    n_phi_per_bin: 4
+    em_breaks_kev: []
+    phi_breaks_deg: [6.6, 6.8, 7.0, 7.2, 10.6, 10.8]     # edge on the E1 = 18-21 keV Compton curves; step at 10.7 deg
+
+  template:
+    seam_delta_deg: 0.2
+    polar_rings: 1                 # HEALPix rings from each pole (= centre < 4 deg at NSIDE 16)
+    polar_subpixel_level: 5
+    pole_colat_deg: 1.0
+    pole_subpixel_level: 7
+    near_pole_rings: 3             # (= centre < 10 deg at NSIDE 16)
+    near_pole_subpixel_level: 3
+    equator_psi_cuts_deg: [0.1, 0.3, 1, 3]               # equator ring; 3 deg lies outside the pixel at NSIDE 16 (no effect)
+    equator_points: 4
+
+  validation:
+    - "notebook 26 Section 5.2, Em (part 01): 2 vs 8 points at most 0.006 % per test pixel"
+    - "notebook 26 Section 5.3, Phi (part 01): 4 vs 8 points per Phi bin at most 0.35 %, except 12-15 deg -0.69 % (flow wiggles) and 177-180 deg +1.2 % (0.014 counts)"
+    - "notebook 26 Section 5.4, sky (part 01): k = 2 vs 3 at most 0.08 % on 10 of 11 test pixels (not the equator pixel 1520)"
+    - "notebook 26 Section 5.5, equator pixel 1520 (part 01): psi grid 4 vs 8 points +0.008 %; without it k = 2 is +1.0 %"
+    - "notebook 26 Section 5.6, polar pixel 0 (part 01): default vs one level finer -0.18 %"
+    - "notebook 26 Section 5.7, chi = 0 strip (part 01): pixel 1440, delta 0.1, 0.2, 0.3 deg agree within 0.31 % at k = 5; delta 0.2 deg at k = 2 vs 5 -0.48 %"
+    - "notebook 26 Section 5.8, near-pole rings 2-4 (part 01): k = 2 vs 5 within 0.38 %"
+
+  components:
+    # Groups as requested from Pascal; NOT verified against his training selections.
+    # Sky overrides from the full-sky k = 2 vs 3 check: notebook 26 Sections 14.1-14.5 (failing pixels within 0.5 % of k = 5)
+    part-01: {group: EGB photons, labels: b, seam_pixel_subpixel_level: 4, near_pole_rings: 5, phi_breaks_deg: [6.6, 6.8, 7.0, 7.2, 10.6, 10.8, 12.5, 13.0, 13.5, 14.0, 14.5]}
+    part-02: {group: albedo photons, labels: c, near_pole_subpixel_level: 4, seam_pixel_subpixel_level: 3, phi_breaks_deg: [6.6, 6.8, 7.0, 7.2, 10.6, 10.8, 12.5, 13.0, 13.5, 14.0, 14.5, 15.5, 16.0, 16.5, 17.0, 17.5, 144.5, 145.0, 145.5, 146.0, 146.5, 162.5, 163.0, 163.5, 164.0, 164.5, 171.5, 172.0, 172.5, 173.0, 173.5]}
+    part-03: {group: albedo + primary positrons, labels: f + m, near_pole_rings: 5, seam_pixel_subpixel_level: 4, seam_near_pole_rings: 4, seam_near_pole_subpixel_level: 5, phi_breaks_deg: [6.6, 6.8, 7.0, 7.2, 7.5, 8.0, 8.5, 10.6, 10.8, 12.5, 13.0, 13.5, 14.0, 14.5, 24.5, 25.0, 25.5, 26.0, 26.5, 27.5, 28.0, 28.5, 29.0, 29.5, 75.5, 76.0, 76.5, 77.0, 77.5]}
+    # part-04 Phi breaks: notebook 26 Section 9.6 (peaks at 34.66, 48.42 = E1 511 keV, 54.7, 64.2 = E2 511 keV, 97.5, 106.57 deg; edge from 6.2 deg; every 0.5 deg where 4 vs 8 > 0.5 %)
+    part-04: {group: primary protons and alphas, labels: e + g + i + j + k + l, n_em_per_bin: 4, near_pole_subpixel_level: 4, seam_pixel_subpixel_level: 4, phi_breaks_deg: [6.2, 6.4, 6.6, 6.8, 7.0, 7.2, 7.5, 8.0, 8.5, 9.5, 10.0, 10.5, 10.6, 10.8, 11.0, 11.5, 12.5, 13.0, 13.5, 14.0, 14.5, 15.5, 16.0, 16.5, 17.0, 17.5, 18.5, 19.0, 19.5, 20.0, 20.5, 21.5, 22.0, 22.5, 23.0, 23.5, 24.5, 25.0, 25.5, 26.0, 26.5, 27.5, 28.0, 28.5, 29.0, 29.5, 33.66, 33.86, 34.06, 34.26, 34.46, 34.66, 34.86, 35.06, 35.26, 35.46, 35.66, 39.5, 40.0, 40.5, 41.0, 41.5, 45.5, 46.0, 46.5, 47.0, 47.42, 47.5, 47.62, 47.82, 48.02, 48.22, 48.42, 48.62, 48.82, 49.02, 49.22, 49.42, 53.7, 53.9, 54.1, 54.3, 54.5, 54.7, 54.9, 55.1, 55.3, 55.5, 55.7, 63.2, 63.4, 63.6, 63.8, 64.0, 64.2, 64.4, 64.6, 64.8, 65.0, 65.2, 93.5, 94.0, 94.5, 95.0, 95.5, 96.5, 96.7, 96.9, 97.1, 97.3, 97.5, 97.7, 97.9, 98.1, 98.3, 98.5, 99.5, 100.0, 100.5, 101.0, 101.5, 105.57, 105.77, 105.97, 106.17, 106.37, 106.57, 106.77, 106.97, 107.17, 107.37, 107.57, 162.5, 163.0, 163.5, 164.0, 164.5, 165.5, 166.0, 166.5, 167.0, 167.5]}
+    # part-05 Phi breaks: notebook 26 Section 10.2 (part 04 breaks + every 0.5 deg in 30-33, 36-39, 51-54 deg)
+    part-05: {group: SAA photons, labels: h, n_em_per_bin: 4, seam_pixel_subpixel_level: 4, near_pole_rings: 5, seam_near_pole_rings: 4, seam_near_pole_subpixel_level: 5, phi_breaks_deg: [6.2, 6.4, 6.6, 6.8, 7.0, 7.2, 7.5, 8.0, 8.5, 9.5, 10.0, 10.5, 10.6, 10.8, 11.0, 11.5, 12.5, 13.0, 13.5, 14.0, 14.5, 15.5, 16.0, 16.5, 17.0, 17.5, 18.5, 19.0, 19.5, 20.0, 20.5, 21.5, 22.0, 22.5, 23.0, 23.5, 24.5, 25.0, 25.5, 26.0, 26.5, 27.5, 28.0, 28.5, 29.0, 29.5, 30.5, 31.0, 31.5, 32.0, 32.5, 33.66, 33.86, 34.06, 34.26, 34.46, 34.66, 34.86, 35.06, 35.26, 35.46, 35.66, 36.5, 37.0, 37.5, 38.0, 38.5, 39.5, 40.0, 40.5, 41.0, 41.5, 45.5, 46.0, 46.5, 47.0, 47.42, 47.5, 47.62, 47.82, 48.02, 48.22, 48.42, 48.62, 48.82, 49.02, 49.22, 49.42, 51.5, 52.0, 52.5, 53.0, 53.5, 53.7, 53.9, 54.1, 54.3, 54.5, 54.7, 54.9, 55.1, 55.3, 55.5, 55.7, 63.2, 63.4, 63.6, 63.8, 64.0, 64.2, 64.4, 64.6, 64.8, 65.0, 65.2, 93.5, 94.0, 94.5, 95.0, 95.5, 96.5, 96.7, 96.9, 97.1, 97.3, 97.5, 97.7, 97.9, 98.1, 98.3, 98.5, 99.5, 100.0, 100.5, 101.0, 101.5, 105.57, 105.77, 105.97, 106.17, 106.37, 106.57, 106.77, 106.97, 107.17, 107.37, 107.57, 162.5, 163.0, 163.5, 164.0, 164.5, 165.5, 166.0, 166.5, 167.0, 167.5]}
+
+#----------------------------------------------------------------------------------------------
 #--------------------------------- Crab continuum ---------------------------------------------
 #----------------------------------------------------------------------------------------------
 
