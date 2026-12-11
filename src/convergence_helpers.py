@@ -677,6 +677,114 @@ def equator_points_search_doubling(model_path, template_settings, axes, pixel=EQ
     return chosen, counts
 
 
+def ring_test_pixels(nside, ring):
+    """Test pixels of one ring from each pole (RING ordering): "first", "middle", "last", each [north, south].
+
+    The first and last pixels of a polar-cap ring touch chi = 0 (from either side); the middle one lies at
+    chi ~ 180 deg, away from it. Valid for rings 1 ... nside (polar caps).
+    """
+    npix = 12 * nside**2
+    first_north = 2 * ring * (ring - 1)                   # first pixel of ring `ring` from the north pole
+    first_south = npix - 2 * ring * (ring + 1)            # first pixel of ring `ring` from the south pole
+    n_in_ring = 4 * ring
+    return {"first": [first_north, first_south],
+            "middle": [first_north + n_in_ring // 2, first_south + n_in_ring // 2],
+            "last": [first_north + n_in_ring - 1, first_south + n_in_ring - 1]}
+
+
+def _sky_levels(template, axes, pixels, subpixel_level):
+    """Sub-pixel level each pixel gets in ``template`` at the requested k (no density evaluation)."""
+    psichi = axes["PsiChi"]
+    return template.subpixel_levels(psichi.nside, list(pixels), psichi.scheme == "nested", subpixel_level)
+
+
+def sky_option_search(model_path, template_settings, axes, pixels, key, values_to_try, reference_value=5,
+                      subpixel_level=2, limit_percent=0.5, extra_settings=None, n_em=2, n_phi=1):
+    """Cheapest value of an integer sky-level option ``key`` against a fine reference (nb 28, Section 6).
+
+    For seam_pixel_subpixel_level (pixels touching chi = 0) or seam_near_pole_subpixel_level. A pixel the option
+    applies to gets level max(k, value), so ``reference_value`` = 5 is the k = 5 reference of notebook 26 for
+    those pixels. ``values_to_try`` in order of cost; None = option off. ``extra_settings`` are added to every
+    run (e.g. {"seam_near_pole_rings": 5}). Stops at the first value that passes at all pixels.
+    A value that gives every pixel the same level as a value already computed is not computed again (no density
+    evaluation; e.g. level 3 when the pixels already get 3 from other settings).
+
+    Returns (chosen, passed, {value or "reference": counts per pixel}); chosen is None when nothing passes or
+    when "off" passes, so use ``passed`` to tell them apart.
+    """
+    def template_at(value):
+        settings = dict(template_settings)
+        settings.update(extra_settings or {})
+        settings[key] = value
+        return NFBinnedTemplate(model_path, **settings)
+
+    reference_template = template_at(reference_value)
+    counts = {"reference": _sky_counts(reference_template, axes, pixels, subpixel_level, n_em, n_phi)}
+    print("reference", key, "=", reference_value, ":", np.round(counts["reference"], 4))
+    computed_levels = []                                  # (levels per pixel, value) already computed
+    for value in values_to_try:
+        template = template_at(value)
+        levels = _sky_levels(template, axes, pixels, subpixel_level)
+        same = [done for levels_done, done in computed_levels if np.array_equal(levels_done, levels)]
+        if same:
+            counts[value] = counts[same[0]]
+            print("  ", key, "=", value, "| same sky levels as", key, "=", same[0], ": not computed again")
+            continue
+        computed_levels.append((levels, value))
+        counts[value] = _sky_counts(template, axes, pixels, subpixel_level, n_em, n_phi)
+        difference = 100 * (counts[value] / counts["reference"] - 1)
+        print("  ", key, "=", value, "| difference per pixel", list(pixels), ":", np.round(difference, 3), "%")
+        if np.all(np.abs(difference) <= limit_percent):
+            print("chosen:", value)
+            return value, True, counts
+    print("chosen: none passes")
+    return None, False, counts
+
+
+def near_pole_rings_search(model_path, template_settings, axes, pixels_per_ring, subpixel_level=2,
+                           reference_k=5, fix_level=None, limit_percent=0.5, n_em=2, n_phi=1):
+    """How many rings from each pole need the near-pole level (``near_pole_rings``), against the k = 5 reference.
+
+    ``pixels_per_ring``: {ring: pixels}, pixels away from chi = 0. EVERY ring is checked (k vs the reference):
+    a ring that passes does not mean the rings farther out pass (nb 28, part 01: ring 5 worse than ring 4).
+    A ring that fails is checked again at ``fix_level`` (default: the template's near_pole_subpixel_level),
+    the level it gets if near_pole_rings covers it.
+    near_pole_rings = the outermost failing ring (at least the template value).
+
+    Returns (near_pole_rings, or None if the outermost ring checked fails (check rings farther out),
+    fix_passes, {ring: difference per pixel at k}); fix_passes is False if a failing ring also fails at
+    ``fix_level`` (then the level must be raised).
+    """
+    if fix_level is None:
+        fix_level = template_settings["near_pole_subpixel_level"]
+    template = NFBinnedTemplate(model_path, **template_settings)
+    differences = {}
+    failing_rings = []
+    fix_passes = True
+    for ring, pixels in pixels_per_ring.items():
+        reference = _sky_counts(template, axes, pixels, reference_k, n_em, n_phi)
+        at_k = _sky_counts(template, axes, pixels, subpixel_level, n_em, n_phi)
+        differences[ring] = 100 * (at_k / reference - 1)
+        print("  ring", ring, "pixels", list(pixels), "| k =", subpixel_level, "vs k =", reference_k, ":",
+              np.round(differences[ring], 3), "%")
+        if np.all(np.abs(differences[ring]) <= limit_percent):
+            continue
+        failing_rings.append(ring)
+        at_fix = _sky_counts(template, axes, pixels, max(subpixel_level, fix_level), n_em, n_phi)
+        difference_fix = 100 * (at_fix / reference - 1)
+        print("     at near-pole level", fix_level, ":", np.round(difference_fix, 3), "%")
+        if not np.all(np.abs(difference_fix) <= limit_percent):
+            fix_passes = False
+    if failing_rings and failing_rings[-1] == max(pixels_per_ring):
+        print("near_pole_rings: none (the outermost ring checked fails: check rings farther out)",
+              "| fix level", fix_level, "passes:", fix_passes)
+        return None, fix_passes, differences
+    chosen = max([template_settings.get("near_pole_rings", 0)] + failing_rings)
+    print("near_pole_rings:", chosen, "| failing rings:", failing_rings, "| fix level", fix_level,
+          "passes:", fix_passes)
+    return chosen, fix_passes, differences
+
+
 def equator_points_comparison(model_path, template_settings, axes, pixel=EQUATOR_PIXEL_NSIDE16,
                               points=(4, 8), n_em=2, n_phi=1):
     """Equator ring (psi grid): counts in one equator pixel for each number of equator points.

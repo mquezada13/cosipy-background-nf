@@ -364,3 +364,73 @@ def test_sky_searches_doubling(constant_sky):
     assert chosen == 2 and set(counts) == {2, 3}
     chosen, counts = ch.equator_points_search_doubling("no model file", settings, axes)
     assert chosen == 2 and set(counts) == {2, 4}
+
+
+def test_ring_test_pixels_nside16():
+    # rings 2-3 match the near-pole pixels used so far (first pixel and middle pixel of each ring)
+    assert ch.ring_test_pixels(16, 2) == {"first": [4, 3060], "middle": [8, 3064], "last": [11, 3067]}
+    assert ch.ring_test_pixels(16, 3)["first"] == [12, 3048]
+    # pixel 3047 (worst chi = 0 pixel of 1173 part 01) is the last pixel of south ring 4
+    assert ch.ring_test_pixels(16, 4)["last"][1] == 3047
+    # the first and last pixels touch chi = 0, the middle one does not
+    from src.nf_template.quadrature import touches_chi_zero
+    for ring in (2, 3, 4, 5):
+        pixels = ch.ring_test_pixels(16, ring)
+        assert touches_chi_zero(16, pixels["first"], nest=False).all()
+        assert touches_chi_zero(16, pixels["last"], nest=False).all()
+        assert not touches_chi_zero(16, pixels["middle"], nest=False).any()
+
+
+def test_seam_and_ring_searches(constant_sky):
+    settings, axes = constant_sky
+    # constant density: "off" already passes, so only the reference and "off" are computed
+    chosen, passed, counts = ch.sky_option_search("no model file", settings, axes, [1440],
+                                                  "seam_pixel_subpixel_level", (None, 3, 4))
+    assert chosen is None and passed and set(counts) == {"reference", None}
+    chosen, passed, counts = ch.sky_option_search("no model file", settings, axes, [1440],
+                                                  "seam_pixel_subpixel_level", (None, 3, 4), limit_percent=-1.0)
+    assert chosen is None and not passed and set(counts) == {"reference", None, 3, 4}
+    # every ring is checked; none fails, so the template value (3) is kept
+    pixels = {ring: ch.ring_test_pixels(16, ring)["middle"] for ring in (4, 5, 6)}
+    rings, fix_passes, differences = ch.near_pole_rings_search("no model file", settings, axes, pixels)
+    assert rings == 3 and fix_passes and set(differences) == {4, 5, 6}
+
+
+def test_sky_option_search_skips_values_with_the_same_levels(constant_sky):
+    settings, axes = constant_sky
+    # pixel 4 (ring 2) touches chi = 0 and already gets the near-pole level 3: the option at 2 or 3 changes nothing
+    calls = []
+    original = ch._sky_counts
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+    ch._sky_counts = counting
+    try:
+        chosen, passed, counts = ch.sky_option_search("no model file", settings, axes, [4],
+                                                      "seam_near_pole_subpixel_level", (None, 2, 3, 4),
+                                                      limit_percent=-1.0, extra_settings={"seam_near_pole_rings": 5})
+    finally:
+        ch._sky_counts = original
+    # computed: reference, off, 4 (levels 2 and 3 reuse "off")
+    assert len(calls) == 3
+    assert np.array_equal(counts[2], counts[None]) and np.array_equal(counts[3], counts[None])
+
+
+def test_near_pole_rings_search_checks_every_ring(constant_sky, monkeypatch):
+    settings, axes = constant_sky
+    pixels = {ring: ch.ring_test_pixels(16, ring)["middle"] for ring in (4, 5, 6)}
+    ring_of_pixel = {p: ring for ring, ps in pixels.items() for p in ps}
+    original = ch._sky_counts
+    # fake: ring 5 fails at k = 2 (1 % off), rings 4 and 6 pass; everything passes at k >= 3
+    def fake(template, axes_, pixels_, subpixel_level, n_em, n_phi):
+        counts = original(template, axes_, pixels_, subpixel_level, n_em, n_phi)
+        if subpixel_level == 2 and ring_of_pixel[list(pixels_)[0]] == 5:
+            return counts * 1.01
+        return counts
+    monkeypatch.setattr(ch, "_sky_counts", fake)
+    rings, fix_passes, differences = ch.near_pole_rings_search("no model file", settings, axes, pixels)
+    # ring 4 passes but ring 5 fails: rings up to 5 need the near-pole level
+    assert rings == 5 and fix_passes and set(differences) == {4, 5, 6}
+    # outermost ring failing: no answer
+    rings, _, _ = ch.near_pole_rings_search("no model file", settings, axes, {4: pixels[4], 5: pixels[5]})
+    assert rings is None

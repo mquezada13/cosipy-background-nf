@@ -172,6 +172,64 @@ dc4_1173keV:
     part-05: {group: SAA photons, labels: h, n_em_per_bin: 4, seam_pixel_subpixel_level: 4, near_pole_rings: 5, seam_near_pole_rings: 4, seam_near_pole_subpixel_level: 5, phi_breaks_deg: [6.2, 6.4, 6.6, 6.8, 7.0, 7.2, 7.5, 8.0, 8.5, 9.5, 10.0, 10.5, 10.6, 10.8, 11.0, 11.5, 12.5, 13.0, 13.5, 14.0, 14.5, 15.5, 16.0, 16.5, 17.0, 17.5, 18.5, 19.0, 19.5, 20.0, 20.5, 21.5, 22.0, 22.5, 23.0, 23.5, 24.5, 25.0, 25.5, 26.0, 26.5, 27.5, 28.0, 28.5, 29.0, 29.5, 30.5, 31.0, 31.5, 32.0, 32.5, 33.66, 33.86, 34.06, 34.26, 34.46, 34.66, 34.86, 35.06, 35.26, 35.46, 35.66, 36.5, 37.0, 37.5, 38.0, 38.5, 39.5, 40.0, 40.5, 41.0, 41.5, 45.5, 46.0, 46.5, 47.0, 47.42, 47.5, 47.62, 47.82, 48.02, 48.22, 48.42, 48.62, 48.82, 49.02, 49.22, 49.42, 51.5, 52.0, 52.5, 53.0, 53.5, 53.7, 53.9, 54.1, 54.3, 54.5, 54.7, 54.9, 55.1, 55.3, 55.5, 55.7, 63.2, 63.4, 63.6, 63.8, 64.0, 64.2, 64.4, 64.6, 64.8, 65.0, 65.2, 93.5, 94.0, 94.5, 95.0, 95.5, 96.5, 96.7, 96.9, 97.1, 97.3, 97.5, 97.7, 97.9, 98.1, 98.3, 98.5, 99.5, 100.0, 100.5, 101.0, 101.5, 105.57, 105.77, 105.97, 106.17, 106.37, 106.57, 106.77, 106.97, 107.17, 107.37, 107.57, 162.5, 163.0, 163.5, 164.0, 164.5, 165.5, 166.0, 166.5, 167.0, 167.5]}
 
 #----------------------------------------------------------------------------------------------
+#--------------------------------- 1809 keV line (26Al) ---------------------------------------
+#----------------------------------------------------------------------------------------------
+# Validated in notebooks/06_1809keV_template/27_convergence_26Al_1809keV.ipynb, one section per part
+# (5-6 part 01, 8 part 02, 9 part 03, 10 part 04, 11 part 05). Workflow: density at the test pixel centres
+# vs a fine sum (Phi 0.02 deg, Em 0.01 keV), per-bin minimal Phi breaks (fewest equal pieces from 1, 2, 3, 6,
+# 15, 30 that pass 0.5 % at all 8 test pixels), cheapest Em rule; then template.compute on the 8 test pixels,
+# settings vs everything doubled (Em and Phi points x 2, k = 3).
+# quadrature and template = the base settings, found on part 01. Each entry under `components` overrides
+# them for that part (Phi breaks, Em points / breaks). The template block is the 1173 keV base, with NO
+# per-part sky overrides: poles, chi = 0 pixels and near-pole rings are NOT tested at 1809 keV yet
+# (full-sky k = 2 vs 3 check, check_template_convergence_v3.py, still to run).
+
+dc4_1809keV:
+  status: parts 01-05 cheapest settings (notebook 28) validated on the 8 test pixels and on test pixels of the sky regions (poles, near-pole rings, equator, chi = 0); full-sky k = 2 vs 3 check NOT done
+  model: model/nfbackground_part-01_v3-00.fits          # base settings found with component 01
+
+  binning:
+    source: axes of the DC4 binned background gal_DC4_bkg_Al26_binned_smoothed_fwhm_10.0deg.hdf5
+    em_edges_kev: [1805.0, 1812.0]                       # 1 energy bin (7 keV, DC4)
+    phi_bin_deg: 3                                       # 60 bins, 0-180 deg
+    nside: 16
+    scheme: ring
+
+  quadrature:                                            # base = part 01 (notebook 28); every part sets its own below
+    subpixel_level: 2                                    # k = 1 fails for every part (notebook 28 Section 5, up to 1.96 %)
+    n_em_per_bin: 2
+    n_phi_per_bin: 2
+    em_breaks_kev: []
+    phi_breaks_deg: [3.2, 3.4, 3.6, 3.8, 4.0, 4.2, 4.4, 4.6, 4.8, 5.0, 5.2, 5.4, 5.6, 5.8, 6.38, 6.75, 7.12, 7.5, 7.88, 8.25, 8.62, 9.38, 9.75, 10.12, 10.5, 10.88, 11.25, 11.62, 12.38, 12.75, 13.12, 13.5, 13.88, 14.25, 14.62, 15.3, 15.6, 15.9, 16.2, 16.5, 16.8, 17.1, 17.4, 17.7, 18.75, 19.5, 20.25, 22.0, 23.0, 25.0, 26.0, 28.0, 29.0, 31.5, 34.0, 35.0, 37.0, 38.0, 40.0, 41.0, 43.5, 46.5, 52.5, 55.5, 58.5, 61.5, 64.5, 67.5, 70.5, 72.5, 73.0, 73.5, 74.0, 74.5, 76.0, 77.0, 79.5, 82.5, 85.5, 88.5, 91.5, 97.5, 100.5, 103.5, 106.5, 109.0, 110.0, 112.5, 115.0, 116.0, 118.5, 121.5, 124.5, 127.5, 130.0, 131.0, 133.0, 134.0, 136.5, 139.5, 142.0, 143.0, 145.5, 148.0, 149.0, 151.0, 152.0, 154.5, 157.5, 160.0, 161.0, 163.0, 164.0, 166.0, 167.0, 168.75, 169.5, 170.25, 171.5, 172.0, 172.5, 173.0, 173.5, 174.38, 174.75, 175.12, 175.5, 175.88, 176.25, 176.62, 177.15, 177.3, 177.45, 177.6, 177.75, 177.9, 178.05, 178.2, 178.35, 178.5, 178.65, 178.8, 178.95, 179.1, 179.25, 179.4, 179.55, 179.7, 179.85]
+
+  template:                                              # 1173 base; every part overrides the sky levels below (notebook 28 Section 6)
+    seam_delta_deg: 0.2
+    polar_rings: 1
+    polar_subpixel_level: 5
+    pole_colat_deg: 1.0
+    pole_subpixel_level: 7
+    near_pole_rings: 3
+    near_pole_subpixel_level: 3
+    equator_psi_cuts_deg: [0.1, 0.3, 1, 3]
+    equator_points: 4
+
+  validation:
+    - "notebook 28 Sections 7.4-11.4: settings vs everything doubled (k + 1, Em and Phi points x 2) on the 8 test pixels; worst pixel 01 -0.114 %, 02 -0.106 %, 03 -0.238 %, 04 +0.198 %, 05 +0.215 %; no Phi bin above 0.5 %"
+    - "notebook 28 Section 6 (cheap Em/Phi rule, 0.5 % limit): polar pixels 0, 3071 vs levels 6/8; near-pole rings 2-3 (pixels 6, 17, 3053, 3062) vs k = 5; equator pixel 1520 vs 8 points; chi = 0 pixels 1440, 111, 2808, 2852, 2960 vs level 5; rings 4-6 vs k = 5; chi = 0 pixels of rings 2-5 vs level 6"
+    - "part 03 seam_near_pole_subpixel_level 5: pixels 59, 3059 vs level 7: +0.078 %, -0.488 % (level 6 vs 7: -0.006 %, +0.095 %)"
+    - "cost (full-sky density evaluations, same sky settings): notebook 28 / notebook 27 = 0.39, 0.349, 0.625, 0.75, 0.777 (parts 01-05); 786 M / 1240 M = 0.63 in total"
+
+  components:
+    # Groups as requested from Pascal; NOT verified against his training selections.
+    # Notebook 28: cheapest Phi rule (points per piece + breaks, 0.02 deg pixel-averaged reference, 0.002 deg for bins with >= 15 pieces),
+    # cheapest Em rule, cheapest sky levels per part. Notebook 27 settings (cost x 1.6) replaced; their break lists are in the notebook 27 outputs.
+    part-01: {group: EGB photons, labels: b, n_em_per_bin: 2, em_breaks_kev: [], n_phi_per_bin: 2, polar_subpixel_level: 5, pole_subpixel_level: 7, near_pole_subpixel_level: 3, near_pole_rings: 5, equator_points: 2, seam_pixel_subpixel_level: 3, seam_near_pole_rings: 4, seam_near_pole_subpixel_level: 4, phi_breaks_deg: [3.2, 3.4, 3.6, 3.8, 4.0, 4.2, 4.4, 4.6, 4.8, 5.0, 5.2, 5.4, 5.6, 5.8, 6.38, 6.75, 7.12, 7.5, 7.88, 8.25, 8.62, 9.38, 9.75, 10.12, 10.5, 10.88, 11.25, 11.62, 12.38, 12.75, 13.12, 13.5, 13.88, 14.25, 14.62, 15.3, 15.6, 15.9, 16.2, 16.5, 16.8, 17.1, 17.4, 17.7, 18.75, 19.5, 20.25, 22.0, 23.0, 25.0, 26.0, 28.0, 29.0, 31.5, 34.0, 35.0, 37.0, 38.0, 40.0, 41.0, 43.5, 46.5, 52.5, 55.5, 58.5, 61.5, 64.5, 67.5, 70.5, 72.5, 73.0, 73.5, 74.0, 74.5, 76.0, 77.0, 79.5, 82.5, 85.5, 88.5, 91.5, 97.5, 100.5, 103.5, 106.5, 109.0, 110.0, 112.5, 115.0, 116.0, 118.5, 121.5, 124.5, 127.5, 130.0, 131.0, 133.0, 134.0, 136.5, 139.5, 142.0, 143.0, 145.5, 148.0, 149.0, 151.0, 152.0, 154.5, 157.5, 160.0, 161.0, 163.0, 164.0, 166.0, 167.0, 168.75, 169.5, 170.25, 171.5, 172.0, 172.5, 173.0, 173.5, 174.38, 174.75, 175.12, 175.5, 175.88, 176.25, 176.62, 177.15, 177.3, 177.45, 177.6, 177.75, 177.9, 178.05, 178.2, 178.35, 178.5, 178.65, 178.8, 178.95, 179.1, 179.25, 179.4, 179.55, 179.7, 179.85]}
+    part-02: {group: albedo photons, labels: c, n_em_per_bin: 2, em_breaks_kev: [], n_phi_per_bin: 2, polar_subpixel_level: 5, pole_subpixel_level: 7, near_pole_subpixel_level: 3, equator_points: 2, seam_near_pole_rings: 3, seam_near_pole_subpixel_level: 4, phi_breaks_deg: [3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.0, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6.3, 6.6, 6.9, 7.2, 7.5, 7.8, 8.1, 8.4, 8.7, 9.5, 10.0, 10.5, 11.0, 11.5, 12.5, 13.0, 13.5, 14.0, 14.5, 15.3, 15.6, 15.9, 16.2, 16.5, 16.8, 17.1, 17.4, 17.7, 19.0, 20.0, 22.0, 23.0, 24.6, 25.2, 25.8, 26.4, 27.75, 28.5, 29.25, 31.0, 32.0, 34.5, 37.5, 40.5, 43.0, 44.0, 45.75, 46.5, 47.25, 49.5, 52.5, 55.5, 58.5, 61.0, 62.0, 64.5, 67.5, 70.5, 72.5, 73.0, 73.5, 74.0, 74.5, 76.0, 77.0, 79.5, 82.0, 83.0, 85.5, 88.5, 91.5, 94.5, 97.5, 100.5, 103.5, 106.5, 109.5, 112.5, 115.5, 118.5, 121.5, 124.5, 127.5, 130.5, 133.0, 134.0, 136.0, 137.0, 139.5, 142.0, 143.0, 145.5, 148.0, 149.0, 151.0, 152.0, 153.75, 154.5, 155.25, 157.0, 158.0, 159.75, 160.5, 161.25, 162.75, 163.5, 164.25, 165.6, 166.2, 166.8, 167.4, 168.6, 169.2, 169.8, 170.4, 171.6, 172.2, 172.8, 173.4, 174.38, 174.75, 175.12, 175.5, 175.88, 176.25, 176.62, 177.25, 177.5, 177.75, 178.0, 178.25, 178.5, 178.75, 179.0, 179.25, 179.5, 179.75]}
+    part-03: {group: albedo + primary positrons, labels: f + m, n_em_per_bin: 2, em_breaks_kev: [], n_phi_per_bin: 2, polar_subpixel_level: 5, pole_subpixel_level: 7, near_pole_subpixel_level: 3, near_pole_rings: 4, equator_points: 2, seam_pixel_subpixel_level: 4, seam_near_pole_rings: 5, seam_near_pole_subpixel_level: 5, phi_breaks_deg: [3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.0, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6.3, 6.6, 6.9, 7.2, 7.5, 7.8, 8.1, 8.4, 8.7, 9.38, 9.75, 10.12, 10.5, 10.88, 11.25, 11.62, 12.25, 12.5, 12.75, 13.0, 13.25, 13.5, 13.75, 14.0, 14.25, 14.5, 14.75, 15.3, 15.6, 15.9, 16.2, 16.5, 16.8, 17.1, 17.4, 17.7, 18.6, 19.2, 19.8, 20.4, 21.75, 22.5, 23.25, 25.0, 26.0, 27.75, 28.5, 29.25, 31.0, 32.0, 34.0, 35.0, 37.0, 38.0, 40.0, 41.0, 43.0, 44.0, 46.0, 47.0, 49.5, 52.0, 53.0, 55.0, 56.0, 58.5, 61.5, 64.0, 65.0, 67.0, 68.0, 70.0, 71.0, 72.6, 73.2, 73.8, 74.4, 75.38, 75.75, 76.12, 76.5, 76.88, 77.25, 77.62, 78.6, 79.2, 79.8, 80.4, 82.0, 83.0, 85.5, 88.5, 91.5, 94.0, 95.0, 97.5, 100.5, 103.5, 106.0, 107.0, 109.0, 110.0, 112.5, 115.5, 118.5, 121.0, 122.0, 124.5, 127.5, 130.0, 131.0, 133.5, 136.0, 137.0, 139.0, 140.0, 142.5, 145.0, 146.0, 148.0, 149.0, 151.0, 152.0, 154.0, 155.0, 157.0, 158.0, 160.0, 161.0, 162.75, 163.5, 164.25, 165.6, 166.2, 166.8, 167.4, 168.6, 169.2, 169.8, 170.4, 171.75, 172.5, 173.25, 174.6, 175.2, 175.8, 176.4, 177.2, 177.4, 177.6, 177.8, 178.0, 178.2, 178.4, 178.6, 178.8, 179.0, 179.2, 179.4, 179.6, 179.8]}
+    part-04: {group: primary protons and alphas, labels: e + g + i + j + k + l, n_em_per_bin: 2, em_breaks_kev: [1807.0, 1809.8], n_phi_per_bin: 6, polar_subpixel_level: 5, pole_subpixel_level: 7, near_pole_subpixel_level: 3, equator_points: 2, seam_pixel_subpixel_level: 3, phi_breaks_deg: [3.5, 4.0, 4.5, 5.0, 5.5, 7.0, 8.0, 10.5, 13.0, 14.0, 16.5, 19.5, 22.5, 25.5, 27.15, 27.3, 27.45, 27.6, 27.75, 27.9, 28.05, 28.2, 28.35, 28.5, 28.65, 28.8, 28.95, 29.1, 29.25, 29.4, 29.55, 29.7, 29.85, 31.5, 34.5, 36.5, 37.0, 37.5, 38.0, 38.5, 40.0, 41.0, 43.5, 45.5, 46.0, 46.5, 47.0, 47.5, 49.5, 58.5, 61.0, 62.0, 64.0, 65.0, 67.5, 70.5, 72.38, 72.75, 73.12, 73.5, 73.88, 74.25, 74.62, 76.5, 109.5, 151.5, 154.5, 157.5, 163.5, 169.5, 172.5, 175.0, 176.0, 177.75, 178.5, 179.25]}
+    part-05: {group: SAA photons, labels: h, n_em_per_bin: 4, em_breaks_kev: [], n_phi_per_bin: 5, polar_subpixel_level: 4, pole_subpixel_level: 6, near_pole_subpixel_level: 3, equator_points: 2, seam_pixel_subpixel_level: 4, phi_breaks_deg: [3.25, 3.5, 3.75, 4.0, 4.25, 4.5, 4.75, 5.0, 5.25, 5.5, 5.75, 6.75, 7.5, 8.25, 10.0, 11.0, 13.0, 14.0, 16.5, 19.0, 20.0, 22.0, 23.0, 25.5, 27.3, 27.6, 27.9, 28.2, 28.5, 28.8, 29.1, 29.4, 29.7, 31.5, 36.25, 36.5, 36.75, 37.0, 37.25, 37.5, 37.75, 38.0, 38.25, 38.5, 38.75, 40.5, 43.5, 45.6, 46.2, 46.8, 47.4, 49.5, 58.5, 61.5, 64.5, 70.5, 72.75, 73.5, 74.25, 76.5, 115.5, 154.5, 163.5, 166.5, 169.5, 172.5, 175.0, 176.0]}
+
+#----------------------------------------------------------------------------------------------
 #--------------------------------- Crab continuum ---------------------------------------------
 #----------------------------------------------------------------------------------------------
 
