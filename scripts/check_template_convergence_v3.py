@@ -9,7 +9,9 @@ Run from the project root, for example:
 With --settings-block, the binning and the template settings come from that block
 of config/nf_template_settings.yaml (its `template` settings, overridden by the
 part's entry under `components`: sky levels at the chi = 0 strip and near the
-poles), and the model is part --part. Without it, everything is as before (511 keV,
+poles), and the model is part --part. The two levels are then the template's k
+(the part's own `subpixel_level` if its entry has one, else the block's) and
+k + 1; with k = 2 this is k = 2 vs 3 as before. Without it, everything is as before (511 keV,
 part 01, the constants below). Em and Phi always use the cheap rule QUAD (no
 Phi breaks), so only the sky integral is compared; the per-part Phi breaks and Em
 points do not enter. Pixels whose level does not change between the two k
@@ -125,9 +127,12 @@ def settings_from_yaml(block_name, part):
     for key, value in component.items():                              # the part's own sky settings
         if key in TEMPLATE_KEYS:
             template_settings[key] = value
+    # Sky level of the template: the part's own subpixel_level if its entry has one, else the block's
+    subpixel_level = component.get("subpixel_level", block["quadrature"]["subpixel_level"])
     model_path = PROJECT_ROOT / f"model/nfbackground_part-{part:02d}_v3-00.fits"
     phi_edges = np.arange(0, 180 + binning["phi_bin_deg"] / 2, binning["phi_bin_deg"])
-    return model_path, list(binning["em_edges_kev"]), phi_edges, binning["nside"], binning["scheme"], template_settings
+    return (model_path, list(binning["em_edges_kev"]), phi_edges, binning["nside"], binning["scheme"],
+            template_settings, subpixel_level)
 
 
 def settings_as_attrs():
@@ -185,14 +190,15 @@ def main():
     args = parser.parse_args()
 
     # Another energy window: same settings otherwise; the window goes into the file name and the attributes
-    global EM_EDGES_KEV, MODEL_PATH, PHI_EDGES_DEG, NSIDE, SCHEME, TEMPLATE_SETTINGS
+    global EM_EDGES_KEV, MODEL_PATH, PHI_EDGES_DEG, NSIDE, SCHEME, TEMPLATE_SETTINGS, K_LOW, K_HIGH
     window = ""
     part_name = "part-01"
     if args.settings_block is not None:
         if args.em_edges is not None:
             raise ValueError("--em-edges cannot be combined with --settings-block (the block sets the binning).")
-        MODEL_PATH, EM_EDGES_KEV, PHI_EDGES_DEG, NSIDE, SCHEME, TEMPLATE_SETTINGS = settings_from_yaml(
+        MODEL_PATH, EM_EDGES_KEV, PHI_EDGES_DEG, NSIDE, SCHEME, TEMPLATE_SETTINGS, K_LOW = settings_from_yaml(
             args.settings_block, args.part)
+        K_HIGH = K_LOW + 1                                             # the template's k vs one level finer
         QUAD["em_breaks_kev"] = []                                     # cheap rule: 2 Em points, 1 Phi point per bin
         part_name = f"part-{args.part:02d}"
         window = f"_{args.settings_block}"

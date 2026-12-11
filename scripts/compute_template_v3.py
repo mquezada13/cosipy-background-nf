@@ -148,7 +148,7 @@ def settings_from_yaml(block_name, part):
     """Binning, sky level, Em / Phi quadrature and template settings of one part, from a block of the settings file.
 
     The part's entry under "components" overrides the block's base settings key by key
-    (e.g. its phi_breaks_deg replaces the block's list).
+    (e.g. its phi_breaks_deg replaces the block's list, its subpixel_level the block's k).
     """
     with open(SETTINGS_PATH) as f:
         block = yaml.safe_load(f)[block_name]
@@ -169,8 +169,11 @@ def settings_from_yaml(block_name, part):
         if key in QUAD_KEYS:
             quadrature[key] = value
 
+    # Sky level k: the part's own subpixel_level if its entry has one, else the block's
+    subpixel_level = component.get("subpixel_level", block["quadrature"]["subpixel_level"])
+
     return (list(binning["em_edges_kev"]), phi_edges, binning["nside"], binning["scheme"],
-            block["quadrature"]["subpixel_level"], quadrature, template_settings)
+            subpixel_level, quadrature, template_settings)
 
 
 def settings_as_attrs(model_path):
