@@ -52,6 +52,22 @@ If file 1 exists, the run resumes with the pixels not done yet, provided all
 settings in the file match; otherwise it stops without changing the file.
 Existing count histograms are never overwritten.
 
+Parallel runs (one part on several processes)
+---------------------------------------------
+--n-blocks N splits the pixels into N blocks (every N-th pixel of the computing
+order, so each block gets ordinary, near-pole and polar pixels); start one
+process per block with --block 0 ... N-1. Each block writes its own file
+<name>_block<b>of<N>_P.hdf5 (same layout as file 1, only its pixels filled;
+resumes like file 1) and no count histograms. When all blocks are finished,
+one more call with --combine (same --part, --settings-block, --n-blocks)
+checks the block files, writes file 1 (<name>_P.hdf5) and the count histograms:
+
+    .venv/bin/python scripts/compute_template_v3.py --settings-block dc4_1173keV --part 4 --n-blocks 4 --block 0
+    ...                                                                                     --n-blocks 4 --block 3
+    .venv/bin/python scripts/compute_template_v3.py --settings-block dc4_1173keV --part 4 --n-blocks 4 --combine
+
+The result is the same as a run in one process (each pixel is computed independently).
+
 Cost: ~2,208 evaluations per sky node (8 Em x 276 Phi nodes). Ordinary pixels
 16 sky nodes, near-pole pixels 64, polar pixels ~1,850 (~13 min each, done last,
 one per step). About 6.5 h per part at ~6,500 evaluations/s.
@@ -195,6 +211,90 @@ def same_attrs(saved, wanted):
     return True
 
 
+def block_pixels(order, block, n_blocks, max_pixels):
+    """Pixels of one block: every n_blocks-th pixel of the computing order, starting at block (first max_pixels only)."""
+    pixels = order[block::n_blocks]
+    if max_pixels is not None:
+        pixels = pixels[:max_pixels]
+    return pixels
+
+
+def write_count_histograms(P_all, name, counts_suffix, output_dir, template):
+    """Expected counts in [TMIN, TMAX] from P of every pixel: spacecraft and Galactic frame (never overwritten)."""
+    nest = SCHEME == "nested"
+    history = SpacecraftHistory.open(ORI_PATH).select_interval(Time(TMIN, format="unix"), Time(TMAX, format="unix"))
+    rate = template.model_counts / template.model_livetime                  # events / s
+    livetime = float(history.livetime.to_value(u.s).sum())                  # live time in the window [s]
+
+    def counts_axes(coordsys):
+        return Axes([Axis(np.asarray(EM_EDGES_KEV, dtype=float) * u.keV, label="Em"),
+                     Axis(np.asarray(PHI_EDGES_DEG, dtype=float) * u.deg, label="Phi"),
+                     HealpixAxis(nside=NSIDE, scheme=SCHEME, coordsys=coordsys, label="PsiChi")])
+
+    # Local frame: N = R * T * P
+    local = Histogram(counts_axes(SpacecraftFrame()), contents=rate * livetime * P_all)
+    local_path = output_dir / f"{name}{counts_suffix}_local.hdf5"
+    local.write(local_path, overwrite=False)
+    print(f"Wrote {local_path}: total {float(local.contents.sum()):,.1f} counts, live time {livetime:,.1f} s")
+
+    # Galactic frame: rotate with W (live time each Galactic pixel spends in each local pixel)
+    W = galactic_conversion_matrix(history, NSIDE, nest, SCATT_NSIDE)
+    galactic = Histogram(counts_axes("galactic"), contents=rate * (P_all @ W.T))
+    galactic_path = output_dir / f"{name}{counts_suffix}_galactic.hdf5"
+    galactic.write(galactic_path, overwrite=False)
+    print(f"Wrote {galactic_path}: total {float(galactic.contents.sum()):,.1f} counts")
+
+
+def combine_blocks(name, output_dir, n_blocks, max_pixels, order, wanted, template, n_em, n_phi, npix):
+    """Check the finished block files and write the one-process P file from them; returns P of every pixel."""
+    P_all = np.full((n_em, n_phi, npix), np.nan)
+    levels = np.full(npix, -1, dtype=np.int64)
+    done_all = np.zeros(npix, dtype=bool)
+    combined_pixels = []
+
+    for block in range(n_blocks):
+        block_path = output_dir / f"{name}_block{block}of{n_blocks}_P.hdf5"
+        pixels = block_pixels(order, block, n_blocks, max_pixels)
+        if not block_path.is_file():
+            raise FileNotFoundError(block_path)
+        with h5py.File(block_path, "r") as f:
+            # same settings, same block, same pixels, every pixel done
+            if not same_attrs(dict(f.attrs), {**wanted, "block": block, "n_blocks": n_blocks}):
+                raise RuntimeError(f"{block_path} has other settings; nothing written.")
+            if not np.array_equal(f["pixels"][:], pixels):
+                raise RuntimeError(f"{block_path} has other pixels; nothing written.")
+            if not f["done"][:][pixels].all():
+                raise RuntimeError(f"{block_path}: not all of its pixels are done; nothing written.")
+            P_all[:, :, pixels] = f["P"][:][:, :, pixels]
+            levels[pixels] = f["subpixel_level_used"][:][pixels]
+        done_all[pixels] = True
+        combined_pixels.append(pixels)
+        print(f"block {block}: {len(pixels)} pixels, {block_path.name}")
+
+    # Every pixel of the order in exactly one block
+    combined_pixels = np.concatenate(combined_pixels)
+    if len(combined_pixels) != len(np.unique(combined_pixels)) or not done_all[order if max_pixels is None
+                                                                               else combined_pixels].all():
+        raise RuntimeError("The blocks do not cover every pixel exactly once; nothing written.")
+
+    # The P file of a one-process run (refuses to overwrite)
+    p_path = output_dir / f"{name}_P.hdf5"
+    with h5py.File(p_path, "x") as f:
+        f.attrs.update(wanted)
+        f.attrs["model_version"] = template.model_version
+        f.attrs["model_counts"] = template.model_counts
+        f.attrs["model_livetime"] = template.model_livetime
+        f.attrs["combined_from_blocks"] = n_blocks
+        f.attrs["description"] = ("P_i: NF density integrated per CDS bin (dimensionless), spacecraft frame, "
+                                  "indexed by pixel; expected counts in the model livetime = model_counts * P")
+        f.create_dataset("pixels", data=order if max_pixels is None else combined_pixels)
+        f.create_dataset("P", data=P_all)
+        f.create_dataset("subpixel_level_used", data=levels)
+        f.create_dataset("done", data=done_all)
+    print(f"Wrote {p_path} from {n_blocks} blocks")
+    return P_all
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--part", type=int, required=True, choices=[1, 2, 3, 4, 5],
@@ -206,7 +306,17 @@ def main():
     parser.add_argument("--settings-block", default=None,
                         help="Block of config/nf_template_settings.yaml (e.g. dc4_1173keV): binning, quadrature and "
                              "template settings from there; default: the 511 keV constants of this script.")
+    parser.add_argument("--n-blocks", type=int, default=1,
+                        help="Split the pixels into this many blocks, one process per block (default 1: all pixels).")
+    parser.add_argument("--block", type=int, default=0, help="Block computed by this process (0 ... n-blocks - 1).")
+    parser.add_argument("--combine", action="store_true",
+                        help="Do not compute: combine the finished files of the --n-blocks blocks into the P file "
+                             "and write the count histograms.")
     args = parser.parse_args()
+    if args.n_blocks < 1 or not 0 <= args.block < args.n_blocks:
+        raise ValueError(f"Need n-blocks >= 1 and block in [0, n-blocks - 1]; got {args.block}, {args.n_blocks}.")
+    if args.combine and args.n_blocks == 1:
+        raise ValueError("--combine needs --n-blocks > 1.")
 
     # Settings from the yaml block replace the 511 keV constants; the time window and .ori file stay
     global EM_EDGES_KEV, PHI_EDGES_DEG, NSIDE, SCHEME, SUBPIXEL_LEVEL, FINAL, TEMPLATE_SETTINGS
@@ -238,8 +348,6 @@ def main():
     all_pixels = np.arange(npix)
     is_polar = ring_from_pole(NSIDE, all_pixels, nest) <= template.polar_rings
     order = np.concatenate([all_pixels[~is_polar], all_pixels[is_polar]])
-    if args.max_pixels is not None:
-        order = order[:args.max_pixels]
 
     # File names: the 511 keV names unchanged; with a yaml block, the block name instead
     if args.settings_block is None:
@@ -250,10 +358,28 @@ def main():
         counts_suffix = ""
     if args.max_pixels is not None:
         name += f"_test{args.max_pixels}"
-    p_path = args.output_dir / f"{name}_P.hdf5"
-    p_path.parent.mkdir(parents=True, exist_ok=True)
     wanted = settings_as_attrs(model_path)
     n_em, n_phi = len(EM_EDGES_KEV) - 1, len(PHI_EDGES_DEG) - 1
+
+    # --combine: block files -> P file and count histograms, nothing computed
+    if args.combine:
+        P_all = combine_blocks(name, args.output_dir, args.n_blocks, args.max_pixels, order, wanted, template,
+                               n_em, n_phi, npix)
+        if args.max_pixels is not None:
+            print("Test combine finished (no count histograms).")
+            return
+        write_count_histograms(P_all, name, counts_suffix, args.output_dir, template)
+        print("Finished.")
+        return
+
+    # Pixels of this process: all (one process) or those of its block (file name and attributes say which block)
+    order = block_pixels(order, args.block, args.n_blocks, args.max_pixels)
+    if args.n_blocks > 1:
+        p_path = args.output_dir / f"{name}_block{args.block}of{args.n_blocks}_P.hdf5"
+        wanted = {**wanted, "block": args.block, "n_blocks": args.n_blocks}
+    else:
+        p_path = args.output_dir / f"{name}_P.hdf5"
+    p_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Create the file, or check it before resuming
     if p_path.exists():
@@ -310,6 +436,9 @@ def main():
     if args.max_pixels is not None:
         print("Test run finished (no count histograms).")
         return
+    if args.n_blocks > 1:
+        print(f"Block {args.block} of {args.n_blocks} finished. When every block is, run again with --combine.")
+        return
 
     # --- All pixels done: expected counts in [TMIN, TMAX], as in get_binned_background ---
     with h5py.File(p_path, "r") as f:
@@ -317,27 +446,7 @@ def main():
             raise RuntimeError("Not all pixels are done.")
         P_all = f["P"][:]
 
-    history = SpacecraftHistory.open(ORI_PATH).select_interval(Time(TMIN, format="unix"), Time(TMAX, format="unix"))
-    rate = template.model_counts / template.model_livetime                  # events / s
-    livetime = float(history.livetime.to_value(u.s).sum())                  # live time in the window [s]
-
-    def counts_axes(coordsys):
-        return Axes([Axis(np.asarray(EM_EDGES_KEV, dtype=float) * u.keV, label="Em"),
-                     Axis(np.asarray(PHI_EDGES_DEG, dtype=float) * u.deg, label="Phi"),
-                     HealpixAxis(nside=NSIDE, scheme=SCHEME, coordsys=coordsys, label="PsiChi")])
-
-    # Local frame: N = R * T * P
-    local = Histogram(counts_axes(SpacecraftFrame()), contents=rate * livetime * P_all)
-    local_path = args.output_dir / f"{name}{counts_suffix}_local.hdf5"
-    local.write(local_path, overwrite=False)
-    print(f"Wrote {local_path}: total {float(local.contents.sum()):,.1f} counts, live time {livetime:,.1f} s")
-
-    # Galactic frame: rotate with W (live time each Galactic pixel spends in each local pixel)
-    W = galactic_conversion_matrix(history, NSIDE, nest, SCATT_NSIDE)
-    galactic = Histogram(counts_axes("galactic"), contents=rate * (P_all @ W.T))
-    galactic_path = args.output_dir / f"{name}{counts_suffix}_galactic.hdf5"
-    galactic.write(galactic_path, overwrite=False)
-    print(f"Wrote {galactic_path}: total {float(galactic.contents.sum()):,.1f} counts")
+    write_count_histograms(P_all, name, counts_suffix, args.output_dir, template)
     print("Finished.")
 
 
