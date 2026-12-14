@@ -23,7 +23,7 @@ from src.nf_template.quadrature import (gl_nodes, binned_gl_nodes, node_to_bin_m
                                         healpix_subpixel_nodes, polar_pixel_nodes, near_pole,
                                         ring_from_pole, compton_phi_rad, compton_em_kev, compton_em_breaks,
                                         compton_phi_gl_nodes, compton_phi_e2_rad, compton_em_e2_kev,
-                                        equator_pixel_nodes)
+                                        equator_pixel_nodes, touches_chi_zero)
 
 ORI_FILE = ROOT / "data/DC4_orientation.ori"
 TMIN = 1835487300.0                              # start of the DC4 orientation file [unix s]
@@ -124,6 +124,71 @@ def test_rings_select_the_511_kev_pixels():
     assert np.array_equal(levels, np.where(ring <= 1, 5, np.where(ring <= 3, 3, 2)))
     off = AnalyticTemplate(constant_density, polar_rings=0, near_pole_rings=0)                 # corrections off
     assert np.all(off.subpixel_levels(16, pixels, False, 2) == 2)
+
+
+def test_touches_chi_zero():
+    # NSIDE 16: pixel 1440 has its centre on chi = 0; 1441 (next to it) and 435 (chi = 90 deg) do not touch it
+    nside = 16
+    pixels = np.arange(hp.nside2npix(nside))
+    seam = touches_chi_zero(nside, pixels, False)
+    assert seam[1440] and not seam[1441] and not seam[435]
+    ring = ring_from_pole(nside, pixels, False)
+    assert all(seam[ring == r].any() for r in np.unique(ring))                   # every ring has a seam pixel
+    # Same pixels in NESTED ordering
+    assert np.array_equal(touches_chi_zero(nside, hp.ring2nest(nside, pixels), True), seam)
+    # Away from the polar ring, a touching pixel has its centre close to chi = 0 (polar-cap pixels are wide in chi)
+    _, chi_centre = hp.pix2ang(nside, pixels[seam])
+    off_pole = ring[seam] > 1
+    assert np.all(np.rad2deg(np.minimum(chi_centre, 2 * np.pi - chi_centre))[off_pole] < 30)
+
+
+def test_seam_pixel_level_option():
+    nside = 16
+    pixels = np.arange(hp.nside2npix(nside))
+    default = AnalyticTemplate(constant_density).subpixel_levels(nside, pixels, False, 2)
+    # Off by default: same levels as with the option set to None explicitly
+    off = AnalyticTemplate(constant_density, seam_pixel_subpixel_level=None).subpixel_levels(nside, pixels, False, 2)
+    assert np.array_equal(default, off)
+    # On: only pixels touching chi = 0 change (polar pixels keep their level), to at least 4
+    on = AnalyticTemplate(constant_density, seam_pixel_subpixel_level=4).subpixel_levels(nside, pixels, False, 2)
+    seam = touches_chi_zero(nside, pixels, False)
+    polar = ring_from_pole(nside, pixels, False) <= 1
+    assert np.array_equal(on[~seam | polar], default[~seam | polar])
+    assert np.all(on[seam & ~polar] == np.maximum(default[seam & ~polar], 4))
+    assert on[1440] == 4
+
+
+def test_seam_near_pole_level_option():
+    nside = 16
+    pixels = np.arange(hp.nside2npix(nside))
+    seam = touches_chi_zero(nside, pixels, False)
+    ring = ring_from_pole(nside, pixels, False)
+    base = AnalyticTemplate(constant_density, seam_pixel_subpixel_level=4).subpixel_levels(nside, pixels, False, 2)
+    # Off by default (no near-pole seam level): same as base
+    off = AnalyticTemplate(constant_density, seam_pixel_subpixel_level=4, seam_near_pole_rings=4)
+    assert np.array_equal(off.subpixel_levels(nside, pixels, False, 2), base)
+    # On: chi = 0 pixels in rings 2-4 go to level 5; all other pixels as base
+    on = AnalyticTemplate(constant_density, seam_pixel_subpixel_level=4, seam_near_pole_rings=4,
+                          seam_near_pole_subpixel_level=5).subpixel_levels(nside, pixels, False, 2)
+    raised = seam & (ring >= 2) & (ring <= 4)
+    assert np.all(on[raised] == 5)
+    assert np.array_equal(on[~raised], base[~raised])
+    # The 12 near-pole test pixels of notebook 26 (5.8) all touch chi = 0
+    assert np.all(raised[[4, 11, 12, 23, 24, 39, 3032, 3047, 3048, 3059, 3060, 3067]])
+
+
+def test_seam_pixel_level_keeps_the_integral():
+    # Constant density: exact at any level, so the option must not change P; the seam pixels use the higher level
+    template = AnalyticTemplate(constant_density, **POLE_SETTINGS, seam_pixel_subpixel_level=2)
+    axes = make_axes(EM_EDGES, PHI_EDGES, nside=4)
+    pixels = np.arange(hp.nside2npix(4))
+    planned = template.n_evaluations(axes, pixels, subpixel_level=1)
+    P = template.compute(axes, pixels, subpixel_level=1)
+    assert template.n_points == planned
+    assert np.isclose(P.sum(), 1.0, rtol=1e-12)
+    seam = touches_chi_zero(4, pixels, False) & (ring_from_pole(4, pixels, False) > 1)
+    assert np.all(template.subpixel_level_used[seam] == 2)
+    assert np.all(template.subpixel_level_used[~seam & (ring_from_pole(4, pixels, False) > 3)] == 1)
 
 
 def test_compton_curve_and_its_inverse():

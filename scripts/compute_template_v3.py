@@ -5,6 +5,12 @@ Run from the project root (takes ~6.5 h per part; resumes if interrupted):
     .venv/bin/python scripts/compute_template_v3.py --part 2
     .venv/bin/python scripts/compute_template_v3.py --part 2 --max-pixels 2   # quick test run
 
+Other lines: binning, quadrature and template settings from a block of
+config/nf_template_settings.yaml (the block's base settings plus the part's own
+entry under "components"):
+
+    .venv/bin/python scripts/compute_template_v3.py --settings-block dc4_1173keV --part 2
+
 This is the full-sky version of the last test of notebook 09 (Section 11.2):
 ``NFBinnedTemplate`` with its default settings (chi = 0 strip and pole
 corrections on), the FINAL Em / Phi quadrature, sub-pixel level k = 2, the DC4
@@ -12,7 +18,9 @@ corrections on), the FINAL Em / Phi quadrature, sub-pixel level k = 2, the DC4
 
 Inputs and settings
 -------------------
-All inputs are the constants in the "Settings" block below; they are also
+Without --settings-block, all inputs are the constants in the "Settings" block
+below (DC4 511 keV); with it, binning, quadrature and template settings come from
+the yaml block, and the time window and orientation file stay as below. All are
 written into the output files. --part chooses the model file
 (model/nfbackground_part-0X_v3-00.fits); the other command-line options only
 choose how the run is done, not what is computed.
@@ -31,6 +39,8 @@ Output (default: data/NF_background/template/), X = part number
        done                 (3072,)        True once the pixel is stored
    plus all settings and model_counts, model_livetime as attributes.
    Indexed by pixel number: P[:, :, p] is pixel p.
+   With --settings-block B: part-0X_v3-00_B_k2_P.hdf5, and the histograms below
+   are named part-0X_v3-00_B_k2_{local,galactic}.hdf5.
 2. When every pixel is done, the expected counts in [TMIN, TMAX] as histpy
    Histograms (axes Em, Phi, PsiChi), in the same way as
    ``NFBinnedTemplate.get_binned_background``:
@@ -56,6 +66,7 @@ import astropy.units as u
 import h5py
 import numpy as np
 import torch
+import yaml
 from astropy.time import Time
 from histpy import Axes, Axis, HealpixAxis, Histogram
 from scoords import SpacecraftFrame
@@ -108,6 +119,43 @@ SCATT_NSIDE = 32
 
 DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "data/NF_background/template"
 
+# Settings file (used with --settings-block): keys of a component entry that are NFBinnedTemplate options,
+# and keys that are Em / Phi quadrature settings
+SETTINGS_PATH = PROJECT_ROOT / "config/nf_template_settings.yaml"
+TEMPLATE_KEYS = ("seam_delta_deg", "polar_rings", "polar_subpixel_level", "pole_colat_deg", "pole_subpixel_level",
+                 "near_pole_rings", "near_pole_subpixel_level", "equator_psi_cuts_deg", "equator_points",
+                 "seam_pixel_subpixel_level", "seam_near_pole_rings", "seam_near_pole_subpixel_level")
+QUAD_KEYS = ("n_em_per_bin", "n_phi_per_bin", "em_breaks_kev", "phi_breaks_deg")
+
+
+def settings_from_yaml(block_name, part):
+    """Binning, sky level, Em / Phi quadrature and template settings of one part, from a block of the settings file.
+
+    The part's entry under "components" overrides the block's base settings key by key
+    (e.g. its phi_breaks_deg replaces the block's list).
+    """
+    with open(SETTINGS_PATH) as f:
+        block = yaml.safe_load(f)[block_name]
+    component = block.get("components", {}).get(f"part-{part:02d}", {})
+    binning = block["binning"]
+    phi_edges = np.arange(0, 180 + binning["phi_bin_deg"] / 2, binning["phi_bin_deg"])
+
+    # Template: base settings of the block, then the part's own sky settings
+    template_settings = dict(batch_size=4096, device="cpu")
+    template_settings.update(block["template"])
+    for key, value in component.items():
+        if key in TEMPLATE_KEYS:
+            template_settings[key] = value
+
+    # Quadrature: base settings of the block, then the part's own Em / Phi settings
+    quadrature = {key: block["quadrature"][key] for key in QUAD_KEYS}
+    for key, value in component.items():
+        if key in QUAD_KEYS:
+            quadrature[key] = value
+
+    return (list(binning["em_edges_kev"]), phi_edges, binning["nside"], binning["scheme"],
+            block["quadrature"]["subpixel_level"], quadrature, template_settings)
+
 
 def settings_as_attrs(model_path):
     """All settings as HDF5 attributes (to save, and to compare when resuming)."""
@@ -127,7 +175,10 @@ def settings_as_attrs(model_path):
         "phi_breaks_deg": np.asarray(FINAL["phi_breaks_deg"], dtype=float),
         "scatt_nside": SCATT_NSIDE,
     }
-    attrs.update({key: value for key, value in TEMPLATE_SETTINGS.items() if key not in ("batch_size", "device")})
+    for key, value in TEMPLATE_SETTINGS.items():
+        if key in ("batch_size", "device"):
+            continue
+        attrs[key] = "none" if value is None else value                # HDF5 cannot store None
     return attrs
 
 
@@ -152,7 +203,20 @@ def main():
     parser.add_argument("--pixels-per-step", type=int, default=48, help="Ordinary pixels computed between two saves.")
     parser.add_argument("--max-pixels", type=int, default=None, help="Only the first n pixels (test; no count histograms).")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument("--settings-block", default=None,
+                        help="Block of config/nf_template_settings.yaml (e.g. dc4_1173keV): binning, quadrature and "
+                             "template settings from there; default: the 511 keV constants of this script.")
     args = parser.parse_args()
+
+    # Settings from the yaml block replace the 511 keV constants; the time window and .ori file stay
+    global EM_EDGES_KEV, PHI_EDGES_DEG, NSIDE, SCHEME, SUBPIXEL_LEVEL, FINAL, TEMPLATE_SETTINGS
+    if args.settings_block is not None:
+        (EM_EDGES_KEV, PHI_EDGES_DEG, NSIDE, SCHEME, SUBPIXEL_LEVEL, FINAL,
+         TEMPLATE_SETTINGS) = settings_from_yaml(args.settings_block, args.part)
+        print(f"settings from {SETTINGS_PATH.name}, block {args.settings_block}, part {args.part:02d}")
+        print(f"  binning: Em {EM_EDGES_KEV} keV, Phi {len(PHI_EDGES_DEG) - 1} bins, NSIDE {NSIDE} {SCHEME}")
+        print(f"  sky level k = {SUBPIXEL_LEVEL}; quadrature: {FINAL}")
+        print(f"  template: {TEMPLATE_SETTINGS}")
 
     model_path = PROJECT_ROOT / MODEL_PATH_PATTERN.format(part=args.part)
     for path in (model_path, ORI_PATH):
@@ -177,7 +241,15 @@ def main():
     if args.max_pixels is not None:
         order = order[:args.max_pixels]
 
-    name = f"part-{args.part:02d}_FINAL_k2" + (f"_test{args.max_pixels}" if args.max_pixels is not None else "")
+    # File names: the 511 keV names unchanged; with a yaml block, the block name instead
+    if args.settings_block is None:
+        name = f"part-{args.part:02d}_FINAL_k2"
+        counts_suffix = "_511keV_DC4binning"
+    else:
+        name = f"part-{args.part:02d}_v3-00_{args.settings_block}_k{SUBPIXEL_LEVEL}"
+        counts_suffix = ""
+    if args.max_pixels is not None:
+        name += f"_test{args.max_pixels}"
     p_path = args.output_dir / f"{name}_P.hdf5"
     p_path.parent.mkdir(parents=True, exist_ok=True)
     wanted = settings_as_attrs(model_path)
@@ -256,14 +328,14 @@ def main():
 
     # Local frame: N = R * T * P
     local = Histogram(counts_axes(SpacecraftFrame()), contents=rate * livetime * P_all)
-    local_path = args.output_dir / f"{name}_511keV_DC4binning_local.hdf5"
+    local_path = args.output_dir / f"{name}{counts_suffix}_local.hdf5"
     local.write(local_path, overwrite=False)
     print(f"Wrote {local_path}: total {float(local.contents.sum()):,.1f} counts, live time {livetime:,.1f} s")
 
     # Galactic frame: rotate with W (live time each Galactic pixel spends in each local pixel)
     W = galactic_conversion_matrix(history, NSIDE, nest, SCATT_NSIDE)
     galactic = Histogram(counts_axes("galactic"), contents=rate * (P_all @ W.T))
-    galactic_path = args.output_dir / f"{name}_511keV_DC4binning_galactic.hdf5"
+    galactic_path = args.output_dir / f"{name}{counts_suffix}_galactic.hdf5"
     galactic.write(galactic_path, overwrite=False)
     print(f"Wrote {galactic_path}: total {float(galactic.contents.sum()):,.1f} counts")
     print("Finished.")

@@ -4,6 +4,17 @@ Run from the project root, for example:
 
     .venv/bin/python scripts/check_template_convergence_v3.py                 # whole sky, one process
     .venv/bin/python scripts/check_template_convergence_v3.py --max-pixels 4  # quick test run
+    .venv/bin/python scripts/check_template_convergence_v3.py --settings-block dc4_1173keV --part 4
+
+With --settings-block, the binning and the template settings come from that block
+of config/nf_template_settings.yaml (its `template` settings, overridden by the
+part's entry under `components`: sky levels at the chi = 0 strip and near the
+poles), and the model is part --part. Without it, everything is as before (511 keV,
+part 01, the constants below). Em and Phi always use the cheap rule QUAD (no
+Phi breaks), so only the sky integral is compared; the per-part Phi breaks and Em
+points do not enter. Pixels whose level does not change between the two k
+(polar, near-pole, chi = 0 pixels at a fixed higher level) and, when the equator
+option is on, the equator ring (psi grid, independent of k) are skipped.
 
 What it computes
 ----------------
@@ -49,6 +60,7 @@ measured.
 
 import argparse
 import sys
+import yaml
 import time
 from pathlib import Path
 
@@ -60,7 +72,7 @@ from histpy import Axes, Axis, HealpixAxis
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))            # so that "src.nf_template" is found
-from src.nf_template import NFBinnedTemplate   # noqa: E402
+from src.nf_template import NFBinnedTemplate, ring_from_pole   # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Settings (the inputs of the check)
@@ -95,6 +107,28 @@ TEMPLATE_SETTINGS = dict(
 
 DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "data/NF_background/convergence"
 
+# Settings file (used with --settings-block) and the keys of a component entry that are NFBinnedTemplate options
+SETTINGS_PATH = PROJECT_ROOT / "config/nf_template_settings.yaml"
+TEMPLATE_KEYS = ("seam_delta_deg", "polar_rings", "polar_subpixel_level", "pole_colat_deg", "pole_subpixel_level",
+                 "near_pole_rings", "near_pole_subpixel_level", "equator_psi_cuts_deg", "equator_points",
+                 "seam_pixel_subpixel_level", "seam_near_pole_rings", "seam_near_pole_subpixel_level")
+
+
+def settings_from_yaml(block_name, part):
+    """Binning, model path and template settings of one part, from a block of the settings file."""
+    with open(SETTINGS_PATH) as f:
+        block = yaml.safe_load(f)[block_name]
+    binning = block["binning"]
+    template_settings = dict(batch_size=4096, device="cpu")
+    template_settings.update(block["template"])                       # base settings of the block
+    component = block.get("components", {}).get(f"part-{part:02d}", {})
+    for key, value in component.items():                              # the part's own sky settings
+        if key in TEMPLATE_KEYS:
+            template_settings[key] = value
+    model_path = PROJECT_ROOT / f"model/nfbackground_part-{part:02d}_v3-00.fits"
+    phi_edges = np.arange(0, 180 + binning["phi_bin_deg"] / 2, binning["phi_bin_deg"])
+    return model_path, list(binning["em_edges_kev"]), phi_edges, binning["nside"], binning["scheme"], template_settings
+
 
 def settings_as_attrs():
     """All settings of the check as HDF5 attributes (to save, and to compare when resuming)."""
@@ -111,7 +145,10 @@ def settings_as_attrs():
         "em_breaks_kev": np.asarray(QUAD["em_breaks_kev"], dtype=float),
         "phi_breaks_deg": np.asarray(QUAD["phi_breaks_deg"], dtype=float),
     }
-    attrs.update({key: value for key, value in TEMPLATE_SETTINGS.items() if key not in ("batch_size", "device")})
+    for key, value in TEMPLATE_SETTINGS.items():
+        if key in ("batch_size", "device"):
+            continue
+        attrs[key] = "none" if value is None else value                # HDF5 cannot store None
     return attrs
 
 
@@ -141,12 +178,26 @@ def main():
     parser.add_argument("--em-break", type=float, default=None,
                         help="Split point [keV] of that window (default 511; use the window centre elsewhere, "
                              "so the Em points are as dense as at 511 keV).")
+    parser.add_argument("--settings-block", default=None,
+                        help="Block of config/nf_template_settings.yaml (e.g. dc4_1173keV): binning and template "
+                             "settings from there; default: the 511 keV constants of this script.")
+    parser.add_argument("--part", type=int, default=1, help="Model part 1-5 (only with --settings-block).")
     args = parser.parse_args()
 
     # Another energy window: same settings otherwise; the window goes into the file name and the attributes
-    global EM_EDGES_KEV
+    global EM_EDGES_KEV, MODEL_PATH, PHI_EDGES_DEG, NSIDE, SCHEME, TEMPLATE_SETTINGS
     window = ""
-    if args.em_edges is not None:
+    part_name = "part-01"
+    if args.settings_block is not None:
+        if args.em_edges is not None:
+            raise ValueError("--em-edges cannot be combined with --settings-block (the block sets the binning).")
+        MODEL_PATH, EM_EDGES_KEV, PHI_EDGES_DEG, NSIDE, SCHEME, TEMPLATE_SETTINGS = settings_from_yaml(
+            args.settings_block, args.part)
+        QUAD["em_breaks_kev"] = []                                     # cheap rule: 2 Em points, 1 Phi point per bin
+        part_name = f"part-{args.part:02d}"
+        window = f"_{args.settings_block}"
+        print(f"settings from {SETTINGS_PATH.name}, block {args.settings_block}, part {args.part:02d}: {TEMPLATE_SETTINGS}")
+    elif args.em_edges is not None:
         if args.em_break is None or not args.em_edges[0] < args.em_break < args.em_edges[1]:
             raise ValueError("--em-edges needs --em-break strictly inside the window.")
         EM_EDGES_KEV = list(args.em_edges)
@@ -172,7 +223,10 @@ def main():
     nest = SCHEME == "nested"
     level_low = template.subpixel_levels(NSIDE, all_pixels, nest, K_LOW)
     level_high = template.subpixel_levels(NSIDE, all_pixels, nest, K_HIGH)
-    changing = all_pixels[level_low != level_high]
+    changing = level_low != level_high
+    if template.equator_psi_cuts_deg is not None:                      # equator ring: psi grid, independent of k
+        changing &= ring_from_pole(NSIDE, all_pixels, nest) != 2 * NSIDE
+    changing = all_pixels[changing]
     print(f"{len(changing)} of {len(all_pixels)} pixels change level between k = {K_LOW} and k = {K_HIGH}")
 
     # This process's block (contiguous, nearly equal sizes)
@@ -181,7 +235,7 @@ def main():
         pixels = pixels[:args.max_pixels]
     n = len(pixels)
 
-    name = f"part-01{window}_k{K_LOW}_vs_k{K_HIGH}_block{args.block}of{args.n_blocks}"
+    name = f"{part_name}{window}_k{K_LOW}_vs_k{K_HIGH}_block{args.block}of{args.n_blocks}"
     if args.max_pixels is not None:
         name += f"_first{args.max_pixels}"
     output_path = args.output_dir / f"{name}.hdf5"
