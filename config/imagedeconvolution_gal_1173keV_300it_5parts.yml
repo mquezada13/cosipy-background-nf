@@ -1,5 +1,6 @@
 # 1173 keV (60Fe): copy of imagedeconvolution_gal_511keV_30it_5parts.yml as on line-511keV (iteration_max 300,
-# threshold 0.1, used by notebook 23); only energy_edges changed to the 1173 keV bin (config/dataio_DC4_1173keV.yaml).
+# threshold 0.1, used by notebook 23); changed: energy_edges to the 1173 keV bin (config/dataio_DC4_1173keV.yaml)
+# and the flat starting value 1e-4 -> 2.3e-5 (so the flat start predicts the source counts; notebook 31).
 # Copy of imagedeconvolution_gal_511keV_30it.yml (DC4 workflow file, iteration_max 15 -> 30).
 # Only change: one background normalization range per part (keys part01-part05), so that each of the
 # five background templates has its own free normalization in one fit (notebook 23).
@@ -19,7 +20,7 @@ model_definition:
   initialization:
     algorithm: "flat" # more methods, e.g., simple-backprojection, user-defined, would be implemented.
     parameter:
-      value: [1.0e-4] #the number of these values should be the same as "the number of energy_edges - 1".
+      value: [2.3e-5] # 1173 keV: flat start = source counts (notebook 31: 1e-4 gave 56,000 counts vs 13,126 sources, ratio 4.27). The number of these values should be the same as "the number of energy_edges - 1".
       unit: "cm-2 s-1 sr-1"  # do not change it as for now
 deconvolution:
   algorithm: "RLadvanced"
