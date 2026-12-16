@@ -187,7 +187,7 @@ dc4_1173keV:
 # (full-sky k = 2 vs 3 check, check_template_convergence_v3.py, still to run).
 
 dc4_1809keV:
-  status: all parts sky settings from notebook 28 Section 14 (Poisson limit 0.1 sqrt(N) per pixel, k = 1), Em/Phi rules checked at k = 1 (14.9). Full-sky k = 1 vs 2 check, part 05 passes; part 04 fixed (near_pole_rings = 5, Section 14.11); parts 01-03 NOT done
+  status: all parts sky settings from notebook 28 Section 14 (Poisson limit 0.1 sqrt(N) per pixel, k = 1), Em/Phi rules checked at k = 1 (14.9). Full-sky k = 1 vs 2 check done for all parts (14.10): 01-03 and 05 pass, part 04 fixed (near_pole_rings = 5, Section 14.11). Final: config/nf_template_settings_final_v3-00_DC4.yaml
   model: model/nfbackground_part-01_v3-00.fits          # base settings found with component 01
 
   binning:
