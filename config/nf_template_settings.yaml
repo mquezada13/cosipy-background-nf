@@ -240,7 +240,7 @@ dc4_1809keV:
 # Binning verified 2026-12-16 (axes of the DC4 binned background below). quadrature and template are only
 # the starting point of the convergence search (as notebook 28 at 1809 keV); nothing validated yet.
 dc4_1332keV:
-  status: all parts from notebook 37 (sky settings with the Poisson limit 0.1 sqrt(N) per pixel, k = 1; cheapest Phi/Em rules at 0.5 %); template check on the 8 test pixels passes for all parts (7.4; parts 04, 05 with the 7.6 Em rules in 7.7); full-sky k = 1 vs 2 check parts 01-03 pass; part 04 fixed in Section 8.1 (near_pole_rings 5, seam_pixel_subpixel_level 2); part 05 pending
+  status: all parts from notebook 37 (sky settings with the Poisson limit 0.1 sqrt(N) per pixel, k = 1; cheapest Phi/Em rules at 0.5 %); template check on the 8 test pixels passes for all parts (7.4; parts 04, 05 with the 7.6 Em rules in 7.7); full-sky k = 1 vs 2 check parts 01-03 pass; part 04 fixed in Section 8.1 (near_pole_rings 5, seam_pixel_subpixel_level 2); part 05 passes (Section 8.2, pixel 27 vs k = 5, no change)
   model: model/nfbackground_part-01_v3-00.fits
 
   binning:
@@ -277,6 +277,7 @@ dc4_1332keV:
     - "notebook 37 Section 7.7: parts 04, 05 with the 7.6 Em rules vs Em, Phi points x 2 at k = 1: worst pixel 04 -0.095 %, 05 -0.060 %, no Phi bin above 0.5 %"
     - "notebook 37 Section 8: full-sky k = 1 vs 2, 0.1 sqrt(N) per pixel: parts 01-03 0 failing (worst ratio 0.609, 0.747, 0.402); part 04 6 of 2960 failing (chi = 0 pixels 363, 364, 419, 2707; ring 5 pixels 44, 3014)"
     - "notebook 37 Section 8.1, part 04 vs a level-5 reference, own limit per pixel: chi = 0 off 363 -1.27 % (1.75 %), 2707 -1.89 % (2.20 %) pass; 364 -2.11 %, 419 -2.24 % fail, at seam_pixel_subpixel_level 2 +0.84 %, +0.60 % -> seam_pixel_subpixel_level: 2; ring 5 at level 1 44 -1.92 % (1.60 %), 3014 +2.11 % (1.82 %) fail, at level 3 -0.06 %, +0.05 % -> near_pole_rings: 5"
+    - "notebook 37 Section 8: part 05 1 of 2960 failing (pixel 27, ring 4, ratio 1.010); Section 8.2 vs k = 5 at level 1: -2.36 % (limit 2.64 %) passes -> no change"
 
   components:
     # Groups as requested from Pascal; NOT verified against his training selections.
