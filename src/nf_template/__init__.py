@@ -12,6 +12,12 @@ template
 template_adaptive
     ``NFAdaptiveTemplate``: the same template and outputs, with an adaptive
     integral (Genz-Malik cells refined per bin) instead of fixed nodes.
+base
+    ``NFTemplateBase``: model, density, binning and outputs, used only by
+    ``template_vegas`` (``template`` does not use it).
+template_vegas
+    ``NFVegasTemplate``: P_i by VEGAS, one run per pixel, with an error per bin;
+    same outputs. Independent of ``template``.
 quadrature
     Integration nodes and weights for Em, Phi and the sky; no NF model inside.
 galactic
@@ -40,7 +46,9 @@ Example (DC4 511 keV imaging binning, from the repository root)
 
 from .template import NFBinnedTemplate
 from .template_adaptive import NFAdaptiveTemplate
+from .base import NFTemplateBase
+from .template_vegas import NFVegasTemplate
 from .galactic import galactic_conversion_matrix
 from .quadrature import near_pole, ring_from_pole
 
-__all__ = ["NFBinnedTemplate", "NFAdaptiveTemplate", "galactic_conversion_matrix", "near_pole"]
+__all__ = ["NFBinnedTemplate", "NFAdaptiveTemplate", "NFTemplateBase", "NFVegasTemplate", "galactic_conversion_matrix", "near_pole"]

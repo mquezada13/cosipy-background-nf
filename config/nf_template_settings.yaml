@@ -273,3 +273,21 @@ dc4_crab_continuum:
     template:                      # arguments of NFAdaptiveTemplate(...)
       seam_delta_deg: 0.2
     validation: []
+
+  # VEGAS integration (NFVegasTemplate, src/nf_template/template_vegas.py; notebook 38): one VEGAS run per pixel
+  # fills all its bins (vector integrand); box = Em x Phi x the pixel's z = cos(psi) and chi range. Stops when every
+  # bin error < z_tol * sqrt(N). No cuts (no Em, Phi or psi breaks).
+  vegas:
+    status: in validation (part 01, test pixels)
+    integrator:
+      z_tol: 0.3                   # error goal per bin, in units of sqrt(N); 0.1 (Poisson) not tested yet
+      neval_warmup: 100000         # points per warm-up iteration (whole pixel)
+      nitn_warmup: 5               # warm-up iterations (adapt the grid, results discarded)
+      neval_step: 100000           # points per result iteration (whole pixel, frozen grid)
+      nitn_max: 100                # result iterations at most
+    template:
+      seam_delta_deg: 0.2          # chi = 0 seam - chi clipped to [delta, 360 - delta]
+    validation:
+      - "notebook 38 Section 2: pixel 148 vs adaptive z_tol 0.1, 0 bins above goal, pull std 0.80"
+      - "notebook 38 Section 3: pixel 0, checks A, B passed (pull std 1.01)"
+      - "notebook 38 Section 4: pixel 0 check E passed; pixel 336 (box crosses chi = 0) checks A, B (pull std 0.93), E passed"
